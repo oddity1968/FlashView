@@ -22,8 +22,33 @@ $DistDir = Join-Path $ProjectDir "dist"
 $Dotnet = if (Test-Path "C:\Users\kgb\.dotnet\dotnet.exe") { "C:\Users\kgb\.dotnet\dotnet.exe" } else { "dotnet" }
 $GhExe = "C:\Program Files\GitHub CLI\gh.exe"
 
+Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
+
+function New-CrossPlatformZip([string]$SourceDir, [string]$DestZip, [bool]$SetPosixExec) {
+    if (Test-Path $DestZip) { Remove-Item $DestZip -Force }
+    $zip = [System.IO.Compression.ZipFile]::Open($DestZip, [System.IO.Compression.ZipArchiveMode]::Create)
+    try {
+        $baseLen = $SourceDir.TrimEnd('\', '/').Length + 1
+        foreach ($file in (Get-ChildItem -Path $SourceDir -Recurse -File)) {
+            $rel = $file.FullName.Substring($baseLen).Replace('\', '/')
+            $entry = [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                $zip, $file.FullName, $rel, [System.IO.Compression.CompressionLevel]::Optimal)
+            if ($SetPosixExec) {
+                if ($file.Name -eq "FlashView") {
+                    # -rwxr-xr-x (0100755)
+                    $entry.ExternalAttributes = [int]0x81ED0000
+                } else {
+                    # -rw-r--r-- (0100644)
+                    $entry.ExternalAttributes = [int]0x81A40000
+                }
+            }
+        }
+    } finally {
+        $zip.Dispose()
+    }
+}
 
 $assetsToUpload = New-Object System.Collections.Generic.List[string]
 
@@ -41,11 +66,12 @@ foreach ($rid in $Rids) {
         -p:IncludeNativeLibrariesForSelfExtract=true `
         -p:EnableCompressionInSingleFile=true `
         -p:DebugType=none `
-        -o $PublishDir -v minimal
+        -o $PublishDir --no-restore -v minimal
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed for $rid with exit code $LASTEXITCODE" }
 
     Write-Host "Creating zip: $ZipPath" -ForegroundColor Cyan
-    [System.IO.Compression.ZipFile]::CreateFromDirectory($PublishDir, $ZipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+    $isUnix = ($rid -ne "win-x64")
+    New-CrossPlatformZip -SourceDir $PublishDir -DestZip $ZipPath -SetPosixExec $isUnix
     $assetsToUpload.Add($ZipPath)
 
     if ($rid -eq "win-x64") {
