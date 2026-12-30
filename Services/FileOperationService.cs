@@ -66,11 +66,10 @@ public static class FileOperationService
         // Linux: try `gio trash`, fallback to FreeDesktop Trash folder
         try
         {
-            using var p = Process.Start(new ProcessStartInfo("gio", $"trash \"{filePath}\"")
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true
-            });
+            var psi = new ProcessStartInfo("gio") { UseShellExecute = false, CreateNoWindow = true };
+            psi.ArgumentList.Add("trash");
+            psi.ArgumentList.Add(filePath);
+            using var p = Process.Start(psi);
             p?.WaitForExit(3000);
             if (!File.Exists(filePath)) return;
         }
@@ -91,12 +90,17 @@ public static class FileOperationService
         }
         else if (OperatingSystem.IsMacOS())
         {
-            Process.Start(new ProcessStartInfo("open", $"-R \"{filePath}\"") { UseShellExecute = false });
+            var psi = new ProcessStartInfo("open") { UseShellExecute = false };
+            psi.ArgumentList.Add("-R");
+            psi.ArgumentList.Add(filePath);
+            Process.Start(psi);
         }
         else
         {
             string dir = Path.GetDirectoryName(filePath) ?? "/";
-            Process.Start(new ProcessStartInfo("xdg-open", $"\"{dir}\"") { UseShellExecute = false });
+            var psi = new ProcessStartInfo("xdg-open") { UseShellExecute = false };
+            psi.ArgumentList.Add(dir);
+            Process.Start(psi);
         }
     }
 
@@ -111,20 +115,22 @@ public static class FileOperationService
 
         if (OperatingSystem.IsMacOS())
         {
-            string escaped = imagePath.Replace("\"", "\\\"");
-            Process.Start(new ProcessStartInfo("osascript", $"-e 'tell application \"Finder\" to set desktop picture to POSIX file \"{escaped}\"'")
-            {
-                UseShellExecute = false
-            });
+            string escaped = imagePath.Replace("\\", "\\\\").Replace("\"", "\\\"");
+            var psi = new ProcessStartInfo("osascript") { UseShellExecute = false };
+            psi.ArgumentList.Add("-e");
+            psi.ArgumentList.Add($"tell application \"Finder\" to set desktop picture to POSIX file \"{escaped}\"");
+            Process.Start(psi);
             return;
         }
 
         // Linux (GNOME)
         string uri = new Uri(imagePath).AbsoluteUri;
-        Process.Start(new ProcessStartInfo("gsettings", $"set org.gnome.desktop.background picture-uri \"{uri}\"")
-        {
-            UseShellExecute = false
-        });
+        var linuxPsi = new ProcessStartInfo("gsettings") { UseShellExecute = false };
+        linuxPsi.ArgumentList.Add("set");
+        linuxPsi.ArgumentList.Add("org.gnome.desktop.background");
+        linuxPsi.ArgumentList.Add("picture-uri");
+        linuxPsi.ArgumentList.Add(uri);
+        Process.Start(linuxPsi);
     }
 
     public static string MoveFile(string sourcePath, string destinationFolder)

@@ -243,11 +243,15 @@ public static class FileAssociationService
         }
         else if (OperatingSystem.IsMacOS())
         {
-            Process.Start(new ProcessStartInfo("open", "x-apple.systempreferences:com.apple.preference.general") { UseShellExecute = false });
+            var psi = new ProcessStartInfo("open") { UseShellExecute = false };
+            psi.ArgumentList.Add("x-apple.systempreferences:com.apple.preference.general");
+            Process.Start(psi);
         }
         else if (OperatingSystem.IsLinux())
         {
-            Process.Start(new ProcessStartInfo("gnome-control-center", "default-apps") { UseShellExecute = false });
+            var psi = new ProcessStartInfo("gnome-control-center") { UseShellExecute = false };
+            psi.ArgumentList.Add("default-apps");
+            Process.Start(psi);
         }
     }
 }
