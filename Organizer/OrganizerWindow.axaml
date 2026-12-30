@@ -1,0 +1,208 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="FlashView.Organizer.OrganizerWindow"
+        Title="사진 정리 — FlashView"
+        Icon="avares://FlashView/Assets/flashview.ico"
+        Width="1280" Height="820"
+        MinWidth="800" MinHeight="520"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource BgCanvas}"
+        Foreground="{DynamicResource TextPrimary}">
+
+    <Grid ColumnDefinitions="292,*">
+        <!-- LEFT SIDEBAR -->
+        <Border Grid.Column="0" Background="{DynamicResource BgPanel}"
+                BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,1,0" Padding="14">
+            <Grid RowDefinitions="Auto,*">
+                <StackPanel Grid.Row="0" Spacing="10">
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="🗂 사진 정리" FontSize="18" FontWeight="Bold"/>
+                        <TextBlock Text="원본은 이동·수정하지 않으며 가상 그룹으로 분류합니다."
+                                   FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                    </StackPanel>
+
+                    <!-- Settings: Similarity Threshold -->
+                    <Border Background="{DynamicResource BgCanvas}" BorderBrush="{DynamicResource BorderSubtle}"
+                            BorderThickness="1" CornerRadius="8" Padding="10">
+                        <StackPanel Spacing="2">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Text="유사 판정 민감도" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
+                                <TextBlock x:Name="TxtThresholdVal" Grid.Column="1" Text="5" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"/>
+                            </Grid>
+                            <Slider x:Name="SldThreshold" Minimum="0" Maximum="12" Value="5" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="SldThreshold_ValueChanged"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Folder Scan Action -->
+                    <Grid ColumnDefinitions="*,Auto">
+                        <Button x:Name="BtnScanFolder" Grid.Column="0" Classes="primaryBtn" Content="📁 폴더 선택하고 스캔"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="BtnScanFolder_Click"/>
+                        <Button x:Name="BtnCancelScan" Grid.Column="1" Classes="secondaryBtn" Content="중지" Margin="6,0,0,0"
+                                IsVisible="False" Click="BtnCancelScan_Click"/>
+                    </Grid>
+
+                    <TextBlock x:Name="TxtScannedFolder" Text="" FontSize="11.5" Foreground="{DynamicResource TextSecondary}"
+                               TextTrimming="CharacterEllipsis" IsVisible="False"/>
+
+                    <!-- Scan Progress -->
+                    <StackPanel x:Name="PnlProgress" Spacing="4" IsVisible="False">
+                        <ProgressBar x:Name="PrgScan" Height="6" Minimum="0" Maximum="100" Value="0"/>
+                        <TextBlock x:Name="TxtProgress" Text="스캔 준비 중..." FontSize="11.5" Foreground="{DynamicResource AccentBrush}"/>
+                    </StackPanel>
+
+                    <Border Height="1" Background="{DynamicResource BorderSubtle}" Margin="0,2"/>
+                    <TextBlock Text="가상 분류 그룹" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}"/>
+                </StackPanel>
+
+                <!-- Group List -->
+                <ListBox x:Name="GroupsList" Grid.Row="1" Background="Transparent" BorderThickness="0" Margin="0,6,0,0"
+                         SelectionChanged="GroupsList_SelectionChanged">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid ColumnDefinitions="*,Auto" Margin="2,3">
+                                <TextBlock Grid.Column="0" Text="{Binding DisplayTitle}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Grid.Column="1" Text="{Binding DisplayStats}" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Grid>
+        </Border>
+
+        <!-- RIGHT MAIN AREA -->
+        <Grid Grid.Column="1" RowDefinitions="46,*,Auto">
+            <!-- Group Header -->
+            <Border Grid.Row="0" Background="{DynamicResource BgPanel}"
+                    BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1" Padding="18,0">
+                <Grid ColumnDefinitions="*,Auto">
+                    <Grid Grid.Column="0" ColumnDefinitions="Auto,*" VerticalAlignment="Center" Margin="0,0,12,0">
+                        <TextBlock x:Name="TxtActiveGroupTitle" Grid.Column="0" Text="폴더를 선택해 스캔을 시작하세요" FontSize="14.5" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="TxtActiveGroupSub" Grid.Column="1" Text="" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="10,0,0,0" TextTrimming="CharacterEllipsis"/>
+                    </Grid>
+
+                    <StackPanel x:Name="PnlSelectButtons" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6" IsVisible="False">
+                        <Button Classes="secondaryBtn" Content="전체 선택" Padding="10,4" FontSize="12" Click="BtnSelectAll_Click"/>
+                        <Button Classes="secondaryBtn" Content="전체 해제" Padding="10,4" FontSize="12" Click="BtnUnselectAll_Click"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Virtualized Grid & Empty State -->
+            <Grid Grid.Row="1">
+                <StackPanel x:Name="EmptyHintPanel" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" Margin="24">
+                    <TextBlock Text="🗂" FontSize="46" HorizontalAlignment="Center"/>
+                    <TextBlock Text="폴더를 선택하면 하위 폴더까지 재귀 스캔하여" FontSize="14" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"/>
+                    <TextBlock Text="연도별 그룹과 중복·유사 삭제 후보를 가상으로 분류합니다. (원본 변경 없음)"
+                               FontSize="12.5" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"/>
+                </StackPanel>
+
+                <ListBox x:Name="GridRowsList" Background="Transparent" BorderThickness="0" Padding="10"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         SizeChanged="GridRowsList_SizeChanged">
+                    <ListBox.Styles>
+                        <Style Selector="ListBoxItem">
+                            <Setter Property="Padding" Value="2"/>
+                        </Style>
+                    </ListBox.Styles>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <ItemsControl ItemsSource="{Binding}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal"/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Width="204" Height="206" Margin="6" CornerRadius="8"
+                                                Background="{DynamicResource BgPanel}"
+                                                BorderBrush="{DynamicResource BorderSubtle}"
+                                                BorderThickness="1" Cursor="Hand"
+                                                AttachedToVisualTree="ItemCard_Attached"
+                                                PointerPressed="ItemCard_PointerPressed">
+                                            <Grid RowDefinitions="*,Auto" Margin="8">
+                                                <!-- Thumbnail / Video Placeholder + Badges -->
+                                                <Grid Grid.Row="0">
+                                                    <Border Background="#121218" CornerRadius="6">
+                                                        <Panel>
+                                                            <Image Source="{Binding Thumbnail}" Stretch="Uniform" IsVisible="{Binding IsImage}"
+                                                                   RenderOptions.BitmapInterpolationMode="LowQuality"/>
+                                                            <TextBlock Text="🎬" FontSize="38" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                                       IsVisible="{Binding IsVideo}"/>
+                                                        </Panel>
+                                                    </Border>
+
+                                                    <!-- Top-right Badges -->
+                                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="5" Spacing="4">
+                                                        <Border Background="#CC2563EB" CornerRadius="4" Padding="6,2" IsVisible="{Binding HasScreenshotFlag}">
+                                                            <TextBlock Text="스크린샷?" FontSize="10.5" FontWeight="SemiBold" Foreground="White"/>
+                                                        </Border>
+                                                        <Border Background="#CCDC2626" CornerRadius="4" Padding="6,2" IsVisible="{Binding HasLargeVideoFlag}">
+                                                            <TextBlock Text="큰 영상" FontSize="10.5" FontWeight="SemiBold" Foreground="White"/>
+                                                        </Border>
+                                                    </StackPanel>
+                                                </Grid>
+
+                                                <!-- Caption, Checkbox (for delete candidates) & Reason -->
+                                                <StackPanel Grid.Row="1" Margin="0,6,0,0" Spacing="2">
+                                                    <Grid ColumnDefinitions="Auto,*">
+                                                        <CheckBox Grid.Column="0" IsChecked="{Binding IsChecked, Mode=TwoWay}"
+                                                                  IsVisible="{Binding $parent[Window].IsDeleteGroupActive}"
+                                                                  MinWidth="24" Margin="0,0,4,0"
+                                                                  Click="ItemCheckBox_Click"/>
+                                                        <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12" FontWeight="SemiBold"
+                                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                                                   ToolTip.Tip="{Binding Path}"/>
+                                                    </Grid>
+                                                    <TextBlock Text="{Binding Reason}" FontSize="11" Foreground="{DynamicResource TextSecondary}"
+                                                               TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock FontSize="10.5" Foreground="#6F7A94">
+                                                        <Run Text="{Binding FormattedDate}"/>
+                                                        <Run Text=" · "/>
+                                                        <Run Text="{Binding FormattedSize}"/>
+                                                    </TextBlock>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Grid>
+
+            <!-- Delete Candidate Safe Trash Footer -->
+            <Border x:Name="TrashFooter" Grid.Row="2" Background="{DynamicResource BgPanel}"
+                    BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,1,0,0"
+                    Padding="18,10" IsVisible="False">
+                <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2" Margin="0,0,12,0">
+                        <TextBlock x:Name="TxtCheckedSummary" Text="선택 0개 · 절약 용량 0 B" FontSize="13.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="영구 삭제되지 않으며 OS 휴지통으로만 안전하게 이동합니다." FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <Button x:Name="BtnMoveToTrash" Grid.Column="1" VerticalAlignment="Center" Classes="primaryBtn"
+                            Background="{DynamicResource DangerBrush}" Content="🗑 휴지통으로 이동"
+                            Click="BtnMoveToTrash_Click"/>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- SAFE TRASH CONFIRMATION MODAL OVERLAY -->
+        <Border x:Name="ConfirmTrashOverlay" Grid.ColumnSpan="2" Background="#CC09090C" IsVisible="False">
+            <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
+                    CornerRadius="12" Padding="24" Margin="20" HorizontalAlignment="Stretch" VerticalAlignment="Center" MaxWidth="460">
+                <StackPanel Spacing="14">
+                    <TextBlock Text="🗑 휴지통 이동 확인" FontSize="17" FontWeight="Bold"/>
+                    <TextBlock x:Name="TxtConfirmTrashDetail" Text="" FontSize="13.5" TextWrapping="Wrap" LineHeight="22"/>
+                    <TextBlock Text="• 영구 삭제가 아니며 OS 휴지통에서 언제든 복원할 수 있습니다."
+                               FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10" Margin="0,6,0,0">
+                        <Button Classes="secondaryBtn" Content="취소" MinWidth="84" HorizontalContentAlignment="Center" Click="BtnCancelTrash_Click"/>
+                        <Button Classes="primaryBtn" Background="{DynamicResource DangerBrush}" Content="휴지통으로 이동" Click="BtnConfirmTrash_Click"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Border>
+    </Grid>
+</Window>

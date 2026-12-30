@@ -1,0 +1,494 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="FlashView.MainWindow"
+        Title="FlashView"
+        Icon="avares://FlashView/Assets/flashview.ico"
+        Width="1360" Height="860"
+        MinWidth="600" MinHeight="440"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource BgCanvas}"
+        Foreground="{DynamicResource TextPrimary}"
+        DragDrop.AllowDrop="True">
+
+    <Grid x:Name="RootGrid">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="46"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="106"/>
+            <RowDefinition Height="28"/>
+        </Grid.RowDefinitions>
+
+        <!-- 1. TOP TOOLBAR (Buttons never clip; title stays true window-centered & ellipses cleanly) -->
+        <Border x:Name="TopToolbar" Grid.Row="0" Background="{DynamicResource BgPanel}"
+                BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1" Padding="10,0">
+            <Grid x:Name="ToolbarGrid" ColumnDefinitions="Auto,*,Auto" SizeChanged="Toolbar_SizeChanged">
+                <!-- Left: Logo, One-Click Open & Image Controls -->
+                <StackPanel x:Name="LeftToolbarPanel" Grid.Column="0" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center" Spacing="2" SizeChanged="Toolbar_SizeChanged">
+                    <Image Source="avares://FlashView/Assets/flashview.png" Width="24" Height="24" Margin="2,0,8,0" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+                    <Button Classes="iconBtn" Click="BtnOpenFile_Click" ToolTip.Tip="사진 열기 — 1장 선택 시 폴더 전체 로드, 다중 선택 시 선택한 사진만 보기 (Ctrl+O)">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <TextBlock Text="📂"/>
+                            <TextBlock x:Name="LblOpen" Text="열기" FontWeight="SemiBold"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Classes="iconBtn" Click="BtnOrganizer_Click" ToolTip.Tip="사진 정리 — 중복·유사·연도별 가상 분류 (Ctrl+G)">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <TextBlock Text="🗂"/>
+                            <TextBlock x:Name="LblOrganizer" Text="정리" FontWeight="SemiBold"/>
+                        </StackPanel>
+                    </Button>
+                    <Border Width="1" Height="18" Background="{DynamicResource BorderSubtle}" Margin="4,0"/>
+                    <Button Classes="iconBtn" Click="BtnRotateLeft_Click" ToolTip.Tip="왼쪽 90° 회전 (L)">
+                        <TextBlock Text="↺"/>
+                    </Button>
+                    <Button Classes="iconBtn" Click="BtnRotateRight_Click" ToolTip.Tip="오른쪽 90° 회전 (R)">
+                        <TextBlock Text="↻"/>
+                    </Button>
+                    <Button Classes="iconBtn" Click="BtnFlipH_Click" ToolTip.Tip="좌우 반전 (H)">
+                        <TextBlock Text="⇄"/>
+                    </Button>
+                    <Button Classes="iconBtn" Click="BtnFit_Click" ToolTip.Tip="창에 맞추기 (F / 0)">
+                        <TextBlock Text="맞춤"/>
+                    </Button>
+                    <Button Classes="iconBtn" Click="BtnActualSize_Click" ToolTip.Tip="원본 크기 100% (1)">
+                        <TextBlock Text="1:1"/>
+                    </Button>
+                </StackPanel>
+
+                <!-- Center: Constrained to remaining space (*), balanced to true window center -->
+                <Border x:Name="CenterTitleHost" Grid.Column="1" ClipToBounds="True" Margin="8,0">
+                    <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <TextBlock x:Name="TxtFileName" Grid.Column="0"
+                                   Text="FlashView"
+                                   FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"
+                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                   ToolTip.Tip="{Binding #TxtFileName.Text}"/>
+                        <Border x:Name="SpeedBadge" Grid.Column="1" IsVisible="False" Background="#1A2C4E" CornerRadius="10" Padding="8,2" Margin="8,0,0,0" VerticalAlignment="Center">
+                            <TextBlock x:Name="TxtSpeedBadge" Text="0.0 ms" FontSize="11.5" FontWeight="SemiBold" Foreground="#7EB2FF"/>
+                        </Border>
+                    </Grid>
+                </Border>
+
+                <!-- Right: File Ops & Panels (Responsive labels auto-collapse at narrow widths) -->
+                <StackPanel x:Name="RightToolbarPanel" Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="2" SizeChanged="Toolbar_SizeChanged">
+                    <Button Classes="iconBtn" Click="BtnEdit_Click" ToolTip.Tip="사진 편집 — 노출·필터·자르기·주석·리사이즈 (E)">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <TextBlock Text="🎨"/>
+                            <TextBlock x:Name="LblEdit" Text="편집"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Classes="iconBtn" Click="BtnMove_Click" ToolTip.Tip="폴더로 이동 (M) / 빠른 이동 (Shift+M)">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <TextBlock Text="📦"/>
+                            <TextBlock x:Name="LblMove" Text="이동"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Classes="iconBtn" Click="BtnDelete_Click" ToolTip.Tip="휴지통으로 삭제 (Delete)">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <TextBlock Text="🗑" Foreground="{DynamicResource DangerBrush}"/>
+                            <TextBlock x:Name="LblDelete" Text="삭제" Foreground="{DynamicResource DangerBrush}"/>
+                        </StackPanel>
+                    </Button>
+                    <Border Width="1" Height="18" Background="{DynamicResource BorderSubtle}" Margin="4,0"/>
+                    <ToggleButton x:Name="BtnToggleGrid" Classes="toggleIconBtn" Click="BtnToggleGrid_Click" ToolTip.Tip="썸네일 그리드 (G)">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <TextBlock Text="⊞"/>
+                            <TextBlock x:Name="LblGrid" Text="그리드"/>
+                        </StackPanel>
+                    </ToggleButton>
+                    <ToggleButton x:Name="BtnToggleFilmstrip" Classes="toggleIconBtn" IsChecked="True" Click="BtnToggleFilmstrip_Click" ToolTip.Tip="하단 필름스트립 (T)">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <TextBlock Text="🎞"/>
+                            <TextBlock x:Name="LblFilmstrip" Text="스트립"/>
+                        </StackPanel>
+                    </ToggleButton>
+                    <ToggleButton x:Name="BtnToggleExif" Classes="toggleIconBtn" Click="BtnToggleExif_Click" ToolTip.Tip="EXIF / 정보 패널 (I)">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <TextBlock Text="ⓘ"/>
+                            <TextBlock x:Name="LblExif" Text="정보"/>
+                        </StackPanel>
+                    </ToggleButton>
+                    <Button Classes="iconBtn" Click="BtnFullscreen_Click" ToolTip.Tip="전체화면 (F11 / Enter)">
+                        <TextBlock Text="⛶"/>
+                    </Button>
+                    <Button Classes="iconBtn" Click="BtnSettings_Click" ToolTip.Tip="설정 (Ctrl+,)">
+                        <TextBlock Text="⚙"/>
+                    </Button>
+                    <Button Classes="iconBtn" Click="BtnHelp_Click" ToolTip.Tip="단축키 도움말 (F1)">
+                        <TextBlock Text="?"/>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- 1.5 UPDATE BANNER -->
+        <Border x:Name="UpdateBanner" Grid.Row="1" IsVisible="False"
+                Background="#1A2C4E" BorderBrush="#2D4A7C" BorderThickness="0,0,0,1" Padding="14,6">
+            <Grid ColumnDefinitions="*,Auto">
+                <Grid Grid.Column="0" ColumnDefinitions="*,Auto" VerticalAlignment="Center" Margin="0,0,12,0">
+                    <TextBlock x:Name="TxtBannerUpdate" Grid.Column="0" Text="🚀 새 버전 출시!" FontSize="12.5" FontWeight="SemiBold" Foreground="#DCEBFF" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    <ProgressBar x:Name="PrgBannerUpdate" Grid.Column="1" Width="120" Height="6" Minimum="0" Maximum="100" IsVisible="False" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                </Grid>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
+                    <Button x:Name="BtnBannerInstall" Content="지금 업데이트" Click="BtnBannerInstall_Click" Classes="primaryBtn" Padding="12,4" FontSize="12"/>
+                    <Button Content="릴리즈 노트" Click="BtnBannerReleaseNotes_Click" Classes="iconBtn" Padding="8,4" FontSize="12" Foreground="#DCEBFF"/>
+                    <Button Content="✕" Click="BtnBannerDismiss_Click" Classes="iconBtn" Padding="6,2" FontSize="12" Foreground="#98B5E2"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- 2. MAIN CONTENT AREA -->
+        <Grid x:Name="ContentGrid" Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="0"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- GPU-ACCELERATED IMAGE VIEWPORT -->
+            <Grid x:Name="ViewportGrid" Grid.Column="0" Background="{DynamicResource BgCanvas}" ClipToBounds="True"
+                  PointerWheelChanged="Viewport_PointerWheelChanged"
+                  PointerPressed="Viewport_PointerPressed"
+                  PointerMoved="Viewport_PointerMoved"
+                  PointerReleased="Viewport_PointerReleased"
+                  DoubleTapped="Viewport_DoubleTapped"
+                  SizeChanged="Viewport_SizeChanged">
+
+                <Grid.ContextMenu>
+                    <ContextMenu x:Name="ViewportContextMenu" Opening="ViewportContextMenu_Opening">
+                        <MenuItem x:Name="CtxFit" Header="창에 맞추기" InputGesture="F" Click="BtnFit_Click"/>
+                        <MenuItem x:Name="CtxActualSize" Header="원본 크기 (100%)" InputGesture="D1" Click="BtnActualSize_Click"/>
+                        <MenuItem x:Name="CtxFullscreen" Header="전체화면 전환" InputGesture="F11" Click="BtnFullscreen_Click"/>
+                        <Separator/>
+                        <MenuItem x:Name="CtxRotateRight" Header="오른쪽으로 90° 회전" InputGesture="R" Click="BtnRotateRight_Click"/>
+                        <MenuItem x:Name="CtxRotateLeft" Header="왼쪽으로 90° 회전" InputGesture="L" Click="BtnRotateLeft_Click"/>
+                        <MenuItem x:Name="CtxFlipH" Header="좌우 반전" InputGesture="H" Click="BtnFlipH_Click"/>
+                        <MenuItem x:Name="CtxFlipV" Header="상하 반전" InputGesture="V" Click="BtnFlipV_Click"/>
+                        <Separator/>
+                        <MenuItem x:Name="CtxCopyPath" Header="파일 경로 복사" InputGesture="Ctrl+Shift+C" Click="BtnCopyPath_Click"/>
+                        <MenuItem x:Name="CtxEdit" Header="🎨 사진 편집 (노출·필터·자르기·주석·리사이즈)..." InputGesture="E" Click="BtnEdit_Click"/>
+                        <MenuItem x:Name="CtxResize" Header="📐 리사이즈 바로 열기..." InputGesture="Ctrl+R" Click="BtnResize_Click"/>
+                        <MenuItem x:Name="CtxBatchResize" Header="📦 폴더 전체 일괄 리사이즈..." Click="BtnBatchResize_Click"/>
+                        <MenuItem x:Name="CtxSaveAs" Header="다른 이름으로 저장..." Click="BtnSaveAs_Click"/>
+                        <MenuItem x:Name="CtxSetWallpaper" Header="바탕 화면 배경으로 설정" Click="BtnSetWallpaper_Click"/>
+                        <Separator/>
+                        <MenuItem x:Name="CtxMove" Header="폴더로 이동..." InputGesture="M" Click="BtnMove_Click"/>
+                        <MenuItem x:Name="CtxQuickMove" Header="직전 폴더로 즉시 이동" InputGesture="Shift+M" Click="BtnQuickMove_Click"/>
+                        <MenuItem x:Name="CtxCopyFile" Header="폴더로 복사..." InputGesture="C" Click="BtnCopyFile_Click"/>
+                        <MenuItem x:Name="CtxRename" Header="이름 변경" InputGesture="F2" Click="BtnRename_Click"/>
+                        <MenuItem x:Name="CtxDelete" Header="휴지통으로 삭제" InputGesture="Delete" Click="BtnDelete_Click"/>
+                        <MenuItem x:Name="CtxRevealExplorer" Header="파일 관리자에서 열기" InputGesture="Ctrl+E" Click="BtnRevealExplorer_Click"/>
+                        <Separator/>
+                        <MenuItem x:Name="CtxToggleGrid" Header="썸네일 그리드 보기" InputGesture="G" Click="BtnToggleGrid_Click"/>
+                        <MenuItem x:Name="CtxToggleFilmstrip" Header="하단 필름스트립 표시" InputGesture="T" Click="BtnToggleFilmstrip_Click"/>
+                        <MenuItem x:Name="CtxToggleExif" Header="EXIF / 파일 정보" InputGesture="I" Click="BtnToggleExif_Click"/>
+                        <Separator/>
+                        <MenuItem Header="🗂 사진 정리 (중복·유사·연도별)..." InputGesture="Ctrl+G" Click="BtnOrganizer_Click"/>
+                        <MenuItem Header="⚙ 설정..." InputGesture="Ctrl+OemComma" Click="BtnSettings_Click"/>
+                    </ContextMenu>
+                </Grid.ContextMenu>
+
+                <Canvas x:Name="ImageCanvas" Background="Transparent" IsHitTestVisible="False">
+                    <Image x:Name="MainImage"
+                           Stretch="Fill"
+                           RenderTransformOrigin="0%,0%"
+                           RenderOptions.BitmapInterpolationMode="HighQuality"/>
+                </Canvas>
+
+                <!-- Welcome Panel -->
+                <ScrollViewer x:Name="WelcomePanel" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" IsVisible="True">
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="680" Margin="24,16">
+                        <Image Source="avares://FlashView/Assets/flashview.png" Width="76" Height="76" HorizontalAlignment="Center" Margin="0,0,0,12" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+                        <TextBlock Text="FlashView" FontSize="26" FontWeight="Bold" HorizontalAlignment="Center"/>
+                        <TextBlock Text="초고속 크로스플랫폼 사진 뷰어 (Windows · macOS · Linux) — 사진이나 폴더를 드래그하세요"
+                                   FontSize="13.5" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center"
+                                   TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,18"/>
+                        <Button Content="📂 사진 열기 (Ctrl+O)" Click="BtnOpenFile_Click" Classes="primaryBtn" Padding="20,10" HorizontalAlignment="Center" Focusable="False"/>
+                        <TextBlock Text="지원 포맷: JPG, PNG, WebP, HEIC, AVIF, GIF(애니메이션), RAW(CR2/CR3/NEF/ARW/DNG 등), PSD, TIFF"
+                                   FontSize="12" Foreground="#6A6A7A" HorizontalAlignment="Center"
+                                   TextWrapping="Wrap" TextAlignment="Center" Margin="0,16,0,0"/>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Prev / Next Overlay Buttons -->
+                <Button x:Name="BtnPrevOverlay" Content="‹" HorizontalAlignment="Left" VerticalAlignment="Center"
+                        Width="48" Height="92" Margin="14,0,0,0" FontSize="36" Foreground="White"
+                        Background="#55000000" BorderThickness="0" Focusable="False"
+                        HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                        Opacity="0.3" Click="BtnPrev_Click" IsVisible="False"/>
+
+                <Button x:Name="BtnNextOverlay" Content="›" HorizontalAlignment="Right" VerticalAlignment="Center"
+                        Width="48" Height="92" Margin="0,0,14,0" FontSize="36" Foreground="White"
+                        Background="#55000000" BorderThickness="0" Focusable="False"
+                        HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                        Opacity="0.3" Click="BtnNext_Click" IsVisible="False"/>
+
+                <!-- Floating Toast -->
+                <Border x:Name="ToastBorder" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,18,0,0"
+                        Background="#DD1A1A24" BorderBrush="#44FFFFFF" BorderThickness="1" CornerRadius="18"
+                        Padding="16,7" IsHitTestVisible="False" IsVisible="False">
+                    <TextBlock x:Name="TxtToast" Text="" FontSize="13.5" FontWeight="SemiBold" Foreground="White"/>
+                </Border>
+            </Grid>
+
+            <!-- VIRTUALIZED THUMBNAIL GRID OVERLAY -->
+            <Border x:Name="GridViewOverlay" Grid.Column="0" Background="{DynamicResource BgCanvas}" IsVisible="False"
+                    SizeChanged="GridViewOverlay_SizeChanged">
+                <ListBox x:Name="GridRowsList" Background="Transparent" BorderThickness="0" Padding="10"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.Styles>
+                        <Style Selector="ListBoxItem">
+                            <Setter Property="Padding" Value="2"/>
+                        </Style>
+                    </ListBox.Styles>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <ItemsControl ItemsSource="{Binding}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal"/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Width="176" Height="162" Margin="6" CornerRadius="8"
+                                                Background="{DynamicResource BgPanel}"
+                                                BorderBrush="{DynamicResource BorderSubtle}"
+                                                BorderThickness="2" Cursor="Hand"
+                                                AttachedToVisualTree="ThumbnailItem_Attached"
+                                                PointerPressed="GridItem_PointerPressed">
+                                            <Grid RowDefinitions="*,24" Margin="6">
+                                                <Image Grid.Row="0" Source="{Binding Thumbnail}" Stretch="Uniform"
+                                                       RenderOptions.BitmapInterpolationMode="LowQuality"/>
+                                                <TextBlock Grid.Row="1" Text="{Binding FileName}" FontSize="11.5"
+                                                           Foreground="{DynamicResource TextSecondary}"
+                                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Bottom"
+                                                           HorizontalAlignment="Center"/>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Border>
+
+            <!-- EXIF & FILE INFO SIDEBAR -->
+            <Border x:Name="ExifPanel" Grid.Column="1" Background="{DynamicResource BgPanel}"
+                    BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1,0,0,0">
+                <Grid RowDefinitions="42,*,Auto">
+                    <Border Grid.Row="0" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1" Padding="14,0">
+                        <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+                            <TextBlock Text="이미지 정보 &amp; EXIF" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <Button Grid.Column="1" Classes="iconBtn" Content="✕" Padding="6,2" Click="BtnToggleExif_Click"/>
+                        </Grid>
+                    </Border>
+
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="14,10">
+                        <StackPanel>
+                            <TextBlock Text="기본 정보" FontSize="11.5" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,6"/>
+                            <ItemsControl x:Name="ExifBasicList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid ColumnDefinitions="84,*" Margin="0,3">
+                                            <TextBlock Grid.Column="0" Text="{Binding Label}" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="12" TextWrapping="Wrap"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <TextBlock x:Name="HdrCamera" Text="카메라 / 촬영 정보" FontSize="11.5" FontWeight="Bold"
+                                       Foreground="{DynamicResource AccentBrush}" Margin="0,16,0,6" IsVisible="False"/>
+                            <ItemsControl x:Name="ExifCameraList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid ColumnDefinitions="84,*" Margin="0,3">
+                                            <TextBlock Grid.Column="0" Text="{Binding Label}" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="12" TextWrapping="Wrap"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <TextBlock x:Name="HdrExtra" Text="추가 메타데이터" FontSize="11.5" FontWeight="Bold"
+                                       Foreground="{DynamicResource AccentBrush}" Margin="0,16,0,6" IsVisible="False"/>
+                            <ItemsControl x:Name="ExifExtraList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid ColumnDefinitions="84,*" Margin="0,3">
+                                            <TextBlock Grid.Column="0" Text="{Binding Label}" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="12" TextWrapping="Wrap"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <Border Grid.Row="2" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="8">
+                        <UniformGrid Columns="2">
+                            <Button Classes="iconBtn" Content="🔗 경로 복사" FontSize="12" Padding="6,5" HorizontalContentAlignment="Center" Click="BtnCopyPath_Click" Margin="2"/>
+                            <Button Classes="iconBtn" Content="💾 다른 이름 저장" FontSize="12" Padding="6,5" HorizontalContentAlignment="Center" Click="BtnSaveAs_Click" Margin="2"/>
+                            <Button Classes="iconBtn" Content="✏ 이름 변경" FontSize="12" Padding="6,5" HorizontalContentAlignment="Center" Click="BtnRename_Click" Margin="2"/>
+                            <Button Classes="iconBtn" Content="📂 폴더 열기" FontSize="12" Padding="6,5" HorizontalContentAlignment="Center" Click="BtnRevealExplorer_Click" Margin="2"/>
+                        </UniformGrid>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- HELP OVERLAY (FEATURE GUIDE + SHORTCUTS) -->
+            <Border x:Name="HelpOverlay" Grid.ColumnSpan="2" Background="#CC09090C" IsVisible="False"
+                    PointerPressed="HelpOverlay_PointerPressed">
+                <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
+                        CornerRadius="12" Padding="22,18" Margin="20"
+                        HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                        MaxWidth="760" MaxHeight="600" PointerPressed="HelpCard_PointerPressed">
+                    <Grid RowDefinitions="Auto,*,Auto">
+                        <!-- Header & Tab Switch -->
+                        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="10" Margin="0,0,12,0">
+                                <Image Source="avares://FlashView/Assets/flashview.png" Width="26" Height="26"/>
+                                <TextBlock Text="FlashView 도움말" FontSize="17" FontWeight="Bold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                            <Border Grid.Column="1" Background="{DynamicResource BgCanvas}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="3">
+                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                    <RadioButton x:Name="RadHelpFeatures" Theme="{StaticResource SegTabTheme}" GroupName="HelpTabs" Content="📖 주요 기능 안내" IsChecked="True" IsCheckedChanged="HelpTab_Changed" Padding="10,5"/>
+                                    <RadioButton x:Name="RadHelpShortcuts" Theme="{StaticResource SegTabTheme}" GroupName="HelpTabs" Content="⌨ 단축키 목록" IsCheckedChanged="HelpTab_Changed" Padding="10,5"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <!-- Scrollable Content -->
+                        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
+                            <Grid>
+                                <!-- TAB 1: FEATURE GUIDE -->
+                                <StackPanel x:Name="PnlHelpFeatures" Spacing="10" IsVisible="True">
+                                    <Border Classes="settingCard" Margin="0">
+                                        <StackPanel Spacing="4">
+                                            <TextBlock Text="⚡ 초고속 사진 뷰어 &amp; 탐색" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"/>
+                                            <TextBlock FontSize="12.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" LineHeight="20"
+                                                       Text="• Skia 네이티브 + Magick.NET Q8 듀얼 엔진과 방향 예측 백그라운드 프리페치로 대용량·연사 사진도 지연 없이 즉시 전환됩니다.&#x0a;• 지원 포맷: JPG, PNG, WebP, HEIC/HEIF, AVIF, JXL, 애니메이션 GIF/WebP, 카메라 RAW(CR2/CR3/NEF/ARW/DNG 등), PSD, TIFF&#x0a;• 마우스 휠로 커서 위치 기준 확대/축소, 더블클릭으로 '창 맞춤 ↔ 100% 원본' 전환, 하단 필름스트립(T)·전체 그리드(G)·EXIF 촬영 정보(I) 패널을 제공합니다."/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Classes="settingCard" Margin="0">
+                                        <StackPanel Spacing="4">
+                                            <TextBlock Text="🎨 실시간 사진 편집 &amp; 리사이즈 (E / Ctrl+R)" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"/>
+                                            <TextBlock FontSize="12.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" LineHeight="20"
+                                                       Text="• ☀ 보정 &amp; 🎞 필터: 원클릭 자동 보정, 노출(EV)·밝기·대비·하이라이트·그림자·채도·색온도·선명도 실시간 조정 및 8종 감성 필터, '👁 원본 비교' 지원&#x0a;• ↩ 실행 취소 / ↪ 다시 실행: 모든 편집 단계(보정·필터·자르기·회전·주석·리사이즈)를 Ctrl+Z / Ctrl+Shift+Z로 자유롭게 이전·다시 적용 가능&#x0a;• ✂ 자르기 &amp; 회전: 자유 / 1:1 / 16:9 / 4:3 / 3:2 비율 자르기(픽셀 직접 입력 · 영역 이동 · 가장자리 크기 조절)와 미세 수평 맞추기(-45°~+45°)&#x0a;• ✏ 주석 &amp; 모자이크: 사각형·화살표·텍스트 표시 및 개인정보 보호용 부분 모자이크&#x0a;• 📐 리사이즈 &amp; 일괄 변환: FHD/웹용/블로그 크기 조절, WebP/JPEG/AVIF 변환, 목표 KB 이하 자동 맞춤, EXIF/GPS 제거, 폴더 전체 멀티코어 일괄 리사이즈 지원 (원본 보존 사본 저장 기본)"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Classes="settingCard" Margin="0">
+                                        <StackPanel Spacing="4">
+                                            <TextBlock Text="🗂 스마트 사진 정리 — 중복·유사·연도별 분류 (Ctrl+G)" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"/>
+                                            <TextBlock FontSize="12.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" LineHeight="20"
+                                                       Text="• 선택한 폴더와 하위 폴더를 재귀 스캔하여 원본 파일을 절대 이동·수정하지 않고 안전한 가상 그룹으로 분류합니다.&#x0a;• 연도별 그룹 자동 생성 및 '스크린샷?' / '큰 영상(500MB 초과)' 배지 표시&#x0a;• 완전 중복(SHA-256 일치) 및 유사 사진(1일 이내 촬영분 중 8×8 해시 비교 → 가장 선명한 대표 사진만 보존)을 찾아 삭제 후보로 묶어주며, 확인 후 OS 휴지통으로만 안전하게 이동합니다.&#x0a;• 정리 화면의 사진을 클릭하면 메인 뷰어에서 즉시 크게 볼 수 있습니다."/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Classes="settingCard" Margin="0">
+                                        <StackPanel Spacing="4">
+                                            <TextBlock Text="📦 빠른 파일 정리 · 우클릭 메뉴 · 설정 &amp; 자동 업데이트 (Ctrl+,)" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"/>
+                                            <TextBlock FontSize="12.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" LineHeight="20"
+                                                       Text="• 사진 위에서 우클릭하면 회전/반전, 다른 이름으로 저장, 바탕 화면 배경 설정, 탐색기 열기 등 모든 기능을 바로 실행할 수 있습니다.&#x0a;• 빠른 분류: M 키로 이동할 폴더를 한 번 지정한 뒤에는 Shift+M만으로 직전 폴더에 원클릭 즉시 이동할 수 있습니다.&#x0a;• ⚙ 설정에서 다크/라이트 테마, 마우스 휠 동작(확대 ↔ 사진 넘기기), 캐시 용량, 단축키 변경, 기본 사진 앱 연결, GitHub 자동 업데이트를 관리할 수 있습니다."/>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+
+                                <!-- TAB 2: KEYBOARD SHORTCUTS -->
+                                <StackPanel x:Name="PnlHelpShortcuts" Spacing="8" IsVisible="False">
+                                    <TextBlock Text="현재 설정된 단축키 목록 ('⚙ 단축키 변경'에서 자유롭게 바꿀 수 있습니다)" FontSize="12.5" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold"/>
+                                    <Border Classes="settingCard" Margin="0">
+                                        <TextBlock x:Name="TxtHelpShortcuts" Foreground="{DynamicResource TextPrimary}" FontSize="13" LineHeight="25" TextWrapping="Wrap"/>
+                                    </Border>
+                                </StackPanel>
+                            </Grid>
+                        </ScrollViewer>
+
+                        <!-- Bottom Actions -->
+                        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,14,0,0">
+                            <Button Content="⚙ 설정 / 단축키 변경..." Click="BtnOpenSettingsFromHelp_Click" Classes="secondaryBtn" Focusable="False"/>
+                            <Button Content="닫기 (Esc)" Click="BtnCloseHelp_Click" Classes="primaryBtn" Focusable="False"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </Border>
+
+            <!-- INLINE RENAME OVERLAY (Cross-Platform) -->
+            <Border x:Name="RenameOverlay" Grid.ColumnSpan="2" Background="#CC09090C" IsVisible="False">
+                <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
+                        CornerRadius="12" Padding="22" Margin="20" HorizontalAlignment="Stretch" VerticalAlignment="Center" MaxWidth="440">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="✏ 파일 이름 변경" FontSize="16" FontWeight="Bold"/>
+                        <TextBox x:Name="TxtRenameInput" FontSize="13.5" KeyDown="TxtRenameInput_KeyDown"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                            <Button Content="취소" Classes="secondaryBtn" Click="BtnRenameCancel_Click"/>
+                            <Button Content="변경" Classes="primaryBtn" Click="BtnRenameConfirm_Click"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </Border>
+
+            <!-- INLINE DELETE CONFIRM OVERLAY (Cross-Platform) -->
+            <Border x:Name="DeleteConfirmOverlay" Grid.ColumnSpan="2" Background="#CC09090C" IsVisible="False">
+                <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
+                        CornerRadius="12" Padding="22" Margin="20" HorizontalAlignment="Stretch" VerticalAlignment="Center" MaxWidth="420">
+                    <StackPanel Spacing="14">
+                        <TextBlock Text="🗑 파일 삭제 확인" FontSize="16" FontWeight="Bold"/>
+                        <TextBlock x:Name="TxtDeleteConfirmMsg" Text="" FontSize="13" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                            <Button Content="취소" Classes="secondaryBtn" Click="BtnDeleteCancel_Click"/>
+                            <Button Content="휴지통으로 이동" Classes="primaryBtn" Background="{DynamicResource DangerBrush}" Click="BtnDeleteConfirm_Click"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </Border>
+        </Grid>
+
+        <!-- 3. BOTTOM THUMBNAIL FILMSTRIP -->
+        <Border x:Name="FilmstripBorder" Grid.Row="3" Background="{DynamicResource BgPanel}"
+                BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,1,0,0">
+            <ListBox x:Name="FilmstripList" Background="Transparent" BorderThickness="0"
+                     ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                     ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                     SelectionChanged="FilmstripList_SelectionChanged"
+                     Focusable="False" Padding="6,4">
+                <ListBox.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <VirtualizingStackPanel Orientation="Horizontal"/>
+                    </ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Border Width="86" Height="86" CornerRadius="6" Background="#1D1D24" Padding="3"
+                                AttachedToVisualTree="ThumbnailItem_Attached">
+                            <Image Source="{Binding Thumbnail}" Stretch="Uniform"
+                                   RenderOptions.BitmapInterpolationMode="LowQuality"/>
+                        </Border>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Border>
+
+        <!-- 4. STATUS BAR -->
+        <Border x:Name="StatusBar" Grid.Row="4" Background="{DynamicResource BgPanel}"
+                BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="12,0">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="14" ClipToBounds="True" Margin="0,0,12,0">
+                    <TextBlock x:Name="TxtIndex" Text="0 / 0" FontSize="11.5" Foreground="{DynamicResource TextSecondary}"/>
+                    <TextBlock x:Name="TxtDimensions" Text="" FontSize="11.5" Foreground="{DynamicResource TextSecondary}"/>
+                    <TextBlock x:Name="TxtFileSize" Text="" FontSize="11.5" Foreground="{DynamicResource TextSecondary}"/>
+                    <TextBlock x:Name="TxtDecoder" Text="" FontSize="11.5" Foreground="#6F7A94" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="12">
+                    <TextBlock x:Name="TxtLastMoveFolder" Text="" FontSize="11.5" Foreground="#6F7A94" MaxWidth="220" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="TxtZoom" Text="100%" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

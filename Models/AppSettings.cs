@@ -1,0 +1,201 @@
+using Avalonia.Input;
+
+namespace FlashView.Models;
+
+public enum MouseWheelMode
+{
+    Zoom,
+    Navigate
+}
+
+public enum AppTheme
+{
+    Dark,
+    Light
+}
+
+public enum RenderQualityMode
+{
+    Auto,
+    AlwaysHigh,
+    AlwaysFast
+}
+
+public static class ShortcutActions
+{
+    public const string NextImage = "NextImage";
+    public const string PrevImage = "PrevImage";
+    public const string FirstImage = "FirstImage";
+    public const string LastImage = "LastImage";
+    public const string ZoomIn = "ZoomIn";
+    public const string ZoomOut = "ZoomOut";
+    public const string FitToWindow = "FitToWindow";
+    public const string ActualSize = "ActualSize";
+    public const string RotateRight = "RotateRight";
+    public const string RotateLeft = "RotateLeft";
+    public const string FlipHorizontal = "FlipHorizontal";
+    public const string FlipVertical = "FlipVertical";
+    public const string ToggleGrid = "ToggleGrid";
+    public const string ToggleFilmstrip = "ToggleFilmstrip";
+    public const string ToggleExif = "ToggleExif";
+    public const string ToggleFullscreen = "ToggleFullscreen";
+    public const string DeleteFile = "DeleteFile";
+    public const string MoveFile = "MoveFile";
+    public const string QuickMoveFile = "QuickMoveFile";
+    public const string CopyFile = "CopyFile";
+    public const string RenameFile = "RenameFile";
+    public const string CopyImage = "CopyImage";
+    public const string CopyPath = "CopyPath";
+    public const string RevealExplorer = "RevealExplorer";
+    public const string OpenFile = "OpenFile";
+    public const string OpenOrganizer = "OpenOrganizer";
+    public const string EditImage = "EditImage";
+    public const string ResizeImage = "ResizeImage";
+    public const string OpenSettings = "OpenSettings";
+
+    public static readonly (string Id, string Label, string DefaultGesture)[] Definitions =
+    [
+        (NextImage, "다음 사진", "Right"),
+        (PrevImage, "이전 사진", "Left"),
+        (FirstImage, "첫 번째 사진", "Home"),
+        (LastImage, "마지막 사진", "End"),
+        (ZoomIn, "확대", "OemPlus"),
+        (ZoomOut, "축소", "OemMinus"),
+        (FitToWindow, "창에 맞추기", "F"),
+        (ActualSize, "원본 크기 (100%)", "D1"),
+        (RotateRight, "시계 방향 90° 회전", "R"),
+        (RotateLeft, "반시계 방향 90° 회전", "L"),
+        (FlipHorizontal, "좌우 반전", "H"),
+        (FlipVertical, "상하 반전", "V"),
+        (ToggleGrid, "썸네일 그리드 보기", "G"),
+        (ToggleFilmstrip, "하단 필름스트립 토글", "T"),
+        (ToggleExif, "EXIF 정보 패널 토글", "I"),
+        (ToggleFullscreen, "전체화면 토글", "F11"),
+        (DeleteFile, "휴지통으로 삭제", "Delete"),
+        (MoveFile, "폴더로 이동", "M"),
+        (QuickMoveFile, "직전 폴더로 즉시 이동", "Shift+M"),
+        (CopyFile, "폴더로 복사", "C"),
+        (RenameFile, "파일 이름 변경", "F2"),
+        (CopyImage, "이미지 클립보드 복사", "Ctrl+C"),
+        (CopyPath, "파일 경로 복사", "Ctrl+Shift+C"),
+        (RevealExplorer, "파일 관리자에서 보기", "Ctrl+E"),
+        (OpenFile, "사진 열기", "Ctrl+O"),
+        (OpenOrganizer, "사진 정리 (중복·유사·연도별)", "Ctrl+G"),
+        (EditImage, "사진 편집 (노출/자르기/리사이즈)", "E"),
+        (ResizeImage, "리사이즈 바로 열기", "Ctrl+R"),
+        (OpenSettings, "설정 열기", "Ctrl+OemComma"),
+    ];
+}
+
+public sealed class AppSettings
+{
+    public MouseWheelMode MouseWheelMode { get; set; } = MouseWheelMode.Zoom;
+    public AppTheme Theme { get; set; } = AppTheme.Dark;
+    public bool UpscaleSmallImagesInFit { get; set; } = false;
+    public bool LoopNavigation { get; set; } = true;
+    public bool ShowFilmstripOnStart { get; set; } = true;
+    public bool ShowSpeedBadge { get; set; } = true;
+    public bool ConfirmBeforeDelete { get; set; } = false;
+
+    public int CacheMemoryLimitMB { get; set; } = 512;
+    public int PrefetchCount { get; set; } = 3;
+    public RenderQualityMode RenderQuality { get; set; } = RenderQualityMode.Auto;
+
+    public bool AutoCheckUpdatesOnStartup { get; set; } = true;
+    public string UpdateGitHubRepo { get; set; } = "oddity1968/FlashView";
+
+    public Dictionary<string, string> Shortcuts { get; set; } = CreateDefaultShortcuts();
+
+    public static Dictionary<string, string> CreateDefaultShortcuts()
+    {
+        var dict = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (id, _, gesture) in ShortcutActions.Definitions)
+            dict[id] = gesture;
+        return dict;
+    }
+
+    public void EnsureAllShortcutsExist()
+    {
+        Shortcuts ??= [];
+        foreach (var (id, _, gesture) in ShortcutActions.Definitions)
+        {
+            if (!Shortcuts.ContainsKey(id))
+                Shortcuts[id] = gesture;
+        }
+    }
+
+    public AppSettings Clone()
+    {
+        return new AppSettings
+        {
+            MouseWheelMode = MouseWheelMode,
+            Theme = Theme,
+            UpscaleSmallImagesInFit = UpscaleSmallImagesInFit,
+            LoopNavigation = LoopNavigation,
+            ShowFilmstripOnStart = ShowFilmstripOnStart,
+            ShowSpeedBadge = ShowSpeedBadge,
+            ConfirmBeforeDelete = ConfirmBeforeDelete,
+            CacheMemoryLimitMB = CacheMemoryLimitMB,
+            PrefetchCount = PrefetchCount,
+            RenderQuality = RenderQuality,
+            AutoCheckUpdatesOnStartup = AutoCheckUpdatesOnStartup,
+            UpdateGitHubRepo = UpdateGitHubRepo,
+            Shortcuts = new Dictionary<string, string>(Shortcuts, StringComparer.Ordinal)
+        };
+    }
+
+    public static string FormatGesture(Key key, KeyModifiers modifiers)
+    {
+        var parts = new List<string>(4);
+        if (modifiers.HasFlag(KeyModifiers.Control) || modifiers.HasFlag(KeyModifiers.Meta)) parts.Add("Ctrl");
+        if (modifiers.HasFlag(KeyModifiers.Shift)) parts.Add("Shift");
+        if (modifiers.HasFlag(KeyModifiers.Alt)) parts.Add("Alt");
+        parts.Add(key.ToString());
+        return string.Join("+", parts);
+    }
+
+    public static string FormatGestureForDisplay(string gesture)
+    {
+        if (string.IsNullOrWhiteSpace(gesture)) return "없음";
+        string s = gesture
+            .Replace("OemPlus", "+")
+            .Replace("OemMinus", "-")
+            .Replace("OemComma", ",")
+            .Replace("OemPeriod", ".")
+            .Replace("OemQuestion", "?")
+            .Replace("Right", "→")
+            .Replace("Left", "←")
+            .Replace("Up", "↑")
+            .Replace("Down", "↓")
+            .Replace("D0", "0")
+            .Replace("D1", "1")
+            .Replace("D2", "2")
+            .Replace("D3", "3")
+            .Replace("D4", "4")
+            .Replace("D5", "5")
+            .Replace("D6", "6")
+            .Replace("D7", "7")
+            .Replace("D8", "8")
+            .Replace("D9", "9");
+
+        if (OperatingSystem.IsMacOS())
+            s = s.Replace("Ctrl+", "⌘+");
+        return s;
+    }
+
+    public bool Matches(string actionId, Key key, KeyModifiers modifiers)
+    {
+        if (!Shortcuts.TryGetValue(actionId, out string? saved) || string.IsNullOrWhiteSpace(saved))
+            return false;
+
+        string current = FormatGesture(key, modifiers);
+        if (string.Equals(saved, current, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        if (saved == "OemPlus" && key == Key.Add && modifiers == KeyModifiers.None) return true;
+        if (saved == "OemMinus" && key == Key.Subtract && modifiers == KeyModifiers.None) return true;
+        if (saved == "D0" && key == Key.NumPad0 && modifiers == KeyModifiers.None) return true;
+        if (saved == "D1" && key == Key.NumPad1 && modifiers == KeyModifiers.None) return true;
+        return false;
+    }
+}

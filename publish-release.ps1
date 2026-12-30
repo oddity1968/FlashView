@@ -1,0 +1,83 @@
+﻿param(
+    [string]$Version = "",
+    [string[]]$Rids = @("win-x64", "osx-arm64", "osx-x64", "linux-x64"),
+    [switch]$UploadToGitHub,
+    [string]$ReleaseNotes = ""
+)
+
+$ErrorActionPreference = "Stop"
+$ProjectDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$Csproj = Join-Path $ProjectDir "FlashView.csproj"
+
+# Auto-detect <Version> from FlashView.csproj if omitted
+if ([string]::IsNullOrWhiteSpace($Version)) {
+    [xml]$xml = Get-Content $Csproj
+    $Version = $xml.Project.PropertyGroup.Version | Select-Object -First 1
+    if ([string]::IsNullOrWhiteSpace($Version)) { $Version = "1.3.0" }
+}
+
+$GitHubAccount = "oddity1968"
+$GitHubRepo = "oddity1968/FlashView"
+$DistDir = Join-Path $ProjectDir "dist"
+$Dotnet = if (Test-Path "C:\Users\kgb\.dotnet\dotnet.exe") { "C:\Users\kgb\.dotnet\dotnet.exe" } else { "dotnet" }
+$GhExe = "C:\Program Files\GitHub CLI\gh.exe"
+
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
+
+$assetsToUpload = New-Object System.Collections.Generic.List[string]
+
+foreach ($rid in $Rids) {
+    $PublishDir = Join-Path $DistDir "FlashView-v$Version-$rid"
+    $ZipPath = Join-Path $DistDir "FlashView-v$Version-$rid.zip"
+
+    Write-Host "Building FlashView v$Version ($rid, Self-Contained Single-File)..." -ForegroundColor Cyan
+    if (Test-Path $PublishDir) { Remove-Item $PublishDir -Recurse -Force }
+    if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
+
+    & $Dotnet publish $Csproj -c Release -r $rid --self-contained true `
+        -p:Version=$Version `
+        -p:PublishSingleFile=true `
+        -p:IncludeNativeLibrariesForSelfExtract=true `
+        -p:EnableCompressionInSingleFile=true `
+        -p:DebugType=none `
+        -o $PublishDir -v minimal
+    if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed for $rid with exit code $LASTEXITCODE" }
+
+    Write-Host "Creating zip: $ZipPath" -ForegroundColor Cyan
+    [System.IO.Compression.ZipFile]::CreateFromDirectory($PublishDir, $ZipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+    $assetsToUpload.Add($ZipPath)
+
+    if ($rid -eq "win-x64") {
+        $exeAsset = Join-Path $PublishDir "FlashView.exe"
+        if (Test-Path $exeAsset) { $assetsToUpload.Add($exeAsset) }
+    }
+}
+
+if ($UploadToGitHub) {
+    if (-not (Test-Path $GhExe)) { throw "GitHub CLI (gh.exe) not found at '$GhExe'." }
+
+    # Pin oddity1968 token ONLY for this process — NEVER run 'gh auth switch' so global active account (e.g. eqway2019) is untouched!
+    $token = (& $GhExe auth token -u $GitHubAccount).Trim()
+    if ([string]::IsNullOrWhiteSpace($token)) {
+        throw "Could not retrieve GitHub token for '$GitHubAccount' from Windows keyring."
+    }
+    $env:GH_TOKEN = $token
+
+    $tag = "v$Version"
+    if ([string]::IsNullOrWhiteSpace($ReleaseNotes)) {
+        $ReleaseNotes = "FlashView $tag Release (Windows · macOS · Linux)"
+    }
+
+    Write-Host "Uploading $tag assets ($($assetsToUpload.Count) files) to $GitHubRepo as '$GitHubAccount'..." -ForegroundColor Cyan
+    & $GhExe release view $tag -R $GitHubRepo *> $null
+    if ($LASTEXITCODE -eq 0) {
+        & $GhExe release upload $tag $assetsToUpload --clobber -R $GitHubRepo
+    } else {
+        & $GhExe release create $tag $assetsToUpload --title "FlashView $tag" --notes $ReleaseNotes --latest -R $GitHubRepo
+    }
+    if ($LASTEXITCODE -ne 0) { throw "gh release upload failed with exit code $LASTEXITCODE" }
+    Write-Host "Successfully published $tag to https://github.com/$GitHubRepo/releases/tag/$tag" -ForegroundColor Green
+} else {
+    Write-Host "Done! Built packages for: $($Rids -join ', ')" -ForegroundColor Green
+}

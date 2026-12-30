@@ -1,0 +1,337 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="FlashView.EditWindow"
+        Title="사진 편집 — FlashView"
+        Icon="avares://FlashView/Assets/flashview.ico"
+        Width="1220" Height="800"
+        MinWidth="840" MinHeight="560"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource BgCanvas}"
+        Foreground="{DynamicResource TextPrimary}">
+
+    <Grid RowDefinitions="48,*,58">
+        <!-- TOP BAR -->
+        <Border Grid.Row="0" Background="{DynamicResource BgPanel}"
+                BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1" Padding="14,0">
+            <Grid ColumnDefinitions="*,Auto,*">
+                <Grid Grid.Column="0" ColumnDefinitions="Auto,*" VerticalAlignment="Center" Margin="0,0,12,0">
+                    <TextBlock Grid.Column="0" Text="🎨 사진 편집" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <TextBlock x:Name="TxtEditFileName" Grid.Column="1" Text="" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding #TxtEditFileName.Text}"/>
+                </Grid>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
+                    <ToggleButton x:Name="BtnCompare" Classes="toggleIconBtn" Content="👁 원본 비교" IsCheckedChanged="BtnCompare_Changed"/>
+                    <Button x:Name="BtnUndo" Classes="iconBtn" Content="↩ 실행 취소" IsEnabled="False" Click="BtnUndo_Click" ToolTip.Tip="한 단계 실행 취소 (Ctrl+Z)"/>
+                    <Button x:Name="BtnRedo" Classes="iconBtn" Content="↪ 다시 실행" IsEnabled="False" Click="BtnRedo_Click" ToolTip.Tip="다시 적용 (Ctrl+Shift+Z)"/>
+                    <Button Classes="iconBtn" Content="↺ 모두 초기화" Click="BtnResetAll_Click"/>
+                </StackPanel>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Border Background="#1A2C4E" CornerRadius="10" Padding="8,2">
+                        <TextBlock x:Name="TxtRenderMs" Text="실시간 프리뷰" FontSize="11.5" FontWeight="SemiBold" Foreground="#7EB2FF"/>
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- MAIN WORKSPACE -->
+        <Grid Grid.Row="1" ColumnDefinitions="*,384">
+            <!-- LEFT: INTERACTIVE PREVIEW CANVAS -->
+            <Border Grid.Column="0" Background="#08080B" ClipToBounds="True" Padding="18">
+                <Grid>
+                    <Viewbox x:Name="PreviewViewbox" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Grid x:Name="CanvasHost" Background="Transparent"
+                              PointerPressed="Canvas_PointerPressed"
+                              PointerMoved="Canvas_PointerMoved"
+                              PointerReleased="Canvas_PointerReleased">
+                            <Image x:Name="EditImage" Stretch="Fill" RenderTransformOrigin="50%,50%"/>
+                            <Canvas x:Name="OverlayCanvas" Background="Transparent" IsHitTestVisible="False"/>
+                        </Grid>
+                    </Viewbox>
+
+                    <TextBlock x:Name="TxtModeHint" Text="" HorizontalAlignment="Center" VerticalAlignment="Top"
+                               Background="#CC15151E" Foreground="White" Padding="12,5" FontSize="12" IsVisible="False" IsHitTestVisible="False"/>
+                </Grid>
+            </Border>
+
+            <!-- RIGHT: TOOL SIDEBAR -->
+            <Border Grid.Column="1" Background="{DynamicResource BgPanel}"
+                    BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1,0,0,0">
+                <Grid RowDefinitions="60,*">
+                    <!-- Tool Tabs (2-line Icon + Label segmented tabs so Korean text never clips at any DPI) -->
+                    <Border Grid.Row="0" Background="{DynamicResource BgCanvas}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Margin="8,6,8,4" Padding="3">
+                        <UniformGrid Columns="5">
+                            <RadioButton x:Name="TabTone" Theme="{StaticResource SegTabTheme}" GroupName="EditTabs" IsChecked="True" IsCheckedChanged="Tab_Changed">
+                                <StackPanel Spacing="1" HorizontalAlignment="Center">
+                                    <TextBlock Text="☀" FontSize="13" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="보정" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                </StackPanel>
+                            </RadioButton>
+                            <RadioButton x:Name="TabFilter" Theme="{StaticResource SegTabTheme}" GroupName="EditTabs" IsCheckedChanged="Tab_Changed">
+                                <StackPanel Spacing="1" HorizontalAlignment="Center">
+                                    <TextBlock Text="🎞" FontSize="13" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="필터" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                </StackPanel>
+                            </RadioButton>
+                            <RadioButton x:Name="TabCrop" Theme="{StaticResource SegTabTheme}" GroupName="EditTabs" IsCheckedChanged="Tab_Changed">
+                                <StackPanel Spacing="1" HorizontalAlignment="Center">
+                                    <TextBlock Text="✂" FontSize="13" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="자르기" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                </StackPanel>
+                            </RadioButton>
+                            <RadioButton x:Name="TabMarkup" Theme="{StaticResource SegTabTheme}" GroupName="EditTabs" IsCheckedChanged="Tab_Changed">
+                                <StackPanel Spacing="1" HorizontalAlignment="Center">
+                                    <TextBlock Text="✏" FontSize="13" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="주석" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                </StackPanel>
+                            </RadioButton>
+                            <RadioButton x:Name="TabResize" Theme="{StaticResource SegTabTheme}" GroupName="EditTabs" IsCheckedChanged="Tab_Changed">
+                                <StackPanel Spacing="1" HorizontalAlignment="Center">
+                                    <TextBlock Text="📐" FontSize="13" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="리사이즈" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                </StackPanel>
+                            </RadioButton>
+                        </UniformGrid>
+                    </Border>
+
+                    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="16,10">
+                        <Grid>
+                            <!-- TAB 1: TONE & COLOR -->
+                            <StackPanel x:Name="PanelTone" Spacing="10" IsVisible="True">
+                                <Button Classes="primaryBtn" Content="✨ 원클릭 자동 보정" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="BtnAutoEnhance_Click"/>
+
+                                <StackPanel Spacing="2">
+                                    <Grid ColumnDefinitions="*,Auto"><TextBlock Text="노출 (Exposure)" FontSize="12.5"/><TextBlock x:Name="ValExposure" Grid.Column="1" Text="0.00 EV" FontSize="12" Foreground="{DynamicResource AccentBrush}"/></Grid>
+                                    <Slider x:Name="SldExposure" Minimum="-2.0" Maximum="2.0" Value="0" ValueChanged="ToneSlider_Changed"/>
+                                </StackPanel>
+
+                                <StackPanel Spacing="2">
+                                    <Grid ColumnDefinitions="*,Auto"><TextBlock Text="밝기 (Brightness)" FontSize="12.5"/><TextBlock x:Name="ValBrightness" Grid.Column="1" Text="0" FontSize="12" Foreground="{DynamicResource AccentBrush}"/></Grid>
+                                    <Slider x:Name="SldBrightness" Minimum="-100" Maximum="100" Value="0" ValueChanged="ToneSlider_Changed"/>
+                                </StackPanel>
+
+                                <StackPanel Spacing="2">
+                                    <Grid ColumnDefinitions="*,Auto"><TextBlock Text="대비 (Contrast)" FontSize="12.5"/><TextBlock x:Name="ValContrast" Grid.Column="1" Text="0" FontSize="12" Foreground="{DynamicResource AccentBrush}"/></Grid>
+                                    <Slider x:Name="SldContrast" Minimum="-100" Maximum="100" Value="0" ValueChanged="ToneSlider_Changed"/>
+                                </StackPanel>
+
+                                <StackPanel Spacing="2">
+                                    <Grid ColumnDefinitions="*,Auto"><TextBlock Text="하이라이트 (Highlights)" FontSize="12.5"/><TextBlock x:Name="ValHighlights" Grid.Column="1" Text="0" FontSize="12" Foreground="{DynamicResource AccentBrush}"/></Grid>
+                                    <Slider x:Name="SldHighlights" Minimum="-100" Maximum="100" Value="0" ValueChanged="ToneSlider_Changed"/>
+                                </StackPanel>
+
+                                <StackPanel Spacing="2">
+                                    <Grid ColumnDefinitions="*,Auto"><TextBlock Text="그림자 (Shadows)" FontSize="12.5"/><TextBlock x:Name="ValShadows" Grid.Column="1" Text="0" FontSize="12" Foreground="{DynamicResource AccentBrush}"/></Grid>
+                                    <Slider x:Name="SldShadows" Minimum="-100" Maximum="100" Value="0" ValueChanged="ToneSlider_Changed"/>
+                                </StackPanel>
+
+                                <StackPanel Spacing="2">
+                                    <Grid ColumnDefinitions="*,Auto"><TextBlock Text="채도 (Saturation)" FontSize="12.5"/><TextBlock x:Name="ValSaturation" Grid.Column="1" Text="0" FontSize="12" Foreground="{DynamicResource AccentBrush}"/></Grid>
+                                    <Slider x:Name="SldSaturation" Minimum="-100" Maximum="100" Value="0" ValueChanged="ToneSlider_Changed"/>
+                                </StackPanel>
+
+                                <StackPanel Spacing="2">
+                                    <Grid ColumnDefinitions="*,Auto"><TextBlock Text="색온도 (Temperature)" FontSize="12.5"/><TextBlock x:Name="ValTemperature" Grid.Column="1" Text="0" FontSize="12" Foreground="{DynamicResource AccentBrush}"/></Grid>
+                                    <Slider x:Name="SldTemperature" Minimum="-100" Maximum="100" Value="0" ValueChanged="ToneSlider_Changed"/>
+                                </StackPanel>
+
+                                <StackPanel Spacing="2">
+                                    <Grid ColumnDefinitions="*,Auto"><TextBlock Text="선명도 (Sharpness)" FontSize="12.5"/><TextBlock x:Name="ValSharpness" Grid.Column="1" Text="0" FontSize="12" Foreground="{DynamicResource AccentBrush}"/></Grid>
+                                    <Slider x:Name="SldSharpness" Minimum="0" Maximum="100" Value="0" ValueChanged="ToneSlider_Changed"/>
+                                </StackPanel>
+
+                                <Button Classes="secondaryBtn" Content="보정 값 초기화" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="BtnResetTone_Click" Margin="0,4,0,0"/>
+                            </StackPanel>
+
+                            <!-- TAB 2: FILTER PRESETS -->
+                            <StackPanel x:Name="PanelFilter" Spacing="8" IsVisible="False">
+                                <TextBlock Text="원클릭 필터 프리셋" FontSize="13.5" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                <UniformGrid Columns="2">
+                                    <Button Classes="secondaryBtn" Content="원본" Margin="3" HorizontalContentAlignment="Center" Click="Filter_Original"/>
+                                    <Button Classes="secondaryBtn" Content="✨ 선명하게" Margin="3" HorizontalContentAlignment="Center" Click="Filter_Vivid"/>
+                                    <Button Classes="secondaryBtn" Content="🖤 흑백 (B&amp;W)" Margin="3" HorizontalContentAlignment="Center" Click="Filter_Mono"/>
+                                    <Button Classes="secondaryBtn" Content="🎞 클래식 필름" Margin="3" HorizontalContentAlignment="Center" Click="Filter_Film"/>
+                                    <Button Classes="secondaryBtn" Content="🌅 따뜻하게" Margin="3" HorizontalContentAlignment="Center" Click="Filter_Warm"/>
+                                    <Button Classes="secondaryBtn" Content="❄ 차갑게" Margin="3" HorizontalContentAlignment="Center" Click="Filter_Cool"/>
+                                    <Button Classes="secondaryBtn" Content="🎬 시네마" Margin="3" HorizontalContentAlignment="Center" Click="Filter_Cinema"/>
+                                    <Button Classes="secondaryBtn" Content="📜 빈티지" Margin="3" HorizontalContentAlignment="Center" Click="Filter_Vintage"/>
+                                </UniformGrid>
+                                <TextBlock Text="필터를 적용한 뒤 '☀ 보정' 탭에서 세부 슬라이더를 추가로 조정할 수 있습니다." FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                            </StackPanel>
+
+                            <!-- TAB 3: CROP & STRAIGHTEN -->
+                            <StackPanel x:Name="PanelCrop" Spacing="12" IsVisible="False">
+                                <TextBlock Text="자르기 비율 (사진 위를 드래그하세요)" FontSize="13" FontWeight="SemiBold"/>
+                                <UniformGrid Columns="3">
+                                    <Border Background="{DynamicResource BgPanelHover}" CornerRadius="6" Margin="3"><RadioButton x:Name="CropFree" Theme="{StaticResource SegTabTheme}" GroupName="CropRatio" Content="자유" IsChecked="True" IsCheckedChanged="CropRatio_Changed" Padding="6,6"/></Border>
+                                    <Border Background="{DynamicResource BgPanelHover}" CornerRadius="6" Margin="3"><RadioButton x:Name="Crop1x1" Theme="{StaticResource SegTabTheme}" GroupName="CropRatio" Content="1 : 1" IsCheckedChanged="CropRatio_Changed" Padding="6,6"/></Border>
+                                    <Border Background="{DynamicResource BgPanelHover}" CornerRadius="6" Margin="3"><RadioButton x:Name="Crop16x9" Theme="{StaticResource SegTabTheme}" GroupName="CropRatio" Content="16 : 9" IsCheckedChanged="CropRatio_Changed" Padding="6,6"/></Border>
+                                    <Border Background="{DynamicResource BgPanelHover}" CornerRadius="6" Margin="3"><RadioButton x:Name="Crop4x3" Theme="{StaticResource SegTabTheme}" GroupName="CropRatio" Content="4 : 3" IsCheckedChanged="CropRatio_Changed" Padding="6,6"/></Border>
+                                    <Border Background="{DynamicResource BgPanelHover}" CornerRadius="6" Margin="3"><RadioButton x:Name="Crop3x2" Theme="{StaticResource SegTabTheme}" GroupName="CropRatio" Content="3 : 2" IsCheckedChanged="CropRatio_Changed" Padding="6,6"/></Border>
+                                </UniformGrid>
+
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="자르기 영역 크기 (픽셀 직접 입력)" FontSize="12.5" FontWeight="SemiBold"/>
+                                    <Grid ColumnDefinitions="*,Auto,*,Auto" VerticalAlignment="Center">
+                                        <TextBox x:Name="TxtCropW" Grid.Column="0" FontSize="13" HorizontalContentAlignment="Center"
+                                                 Watermark="가로" TextChanged="TxtCropW_TextChanged"
+                                                 LostFocus="CropPixelBox_LostFocus" KeyDown="CropPixelBox_KeyDown"/>
+                                        <TextBlock Grid.Column="1" Text="×" FontSize="14" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="8,0"/>
+                                        <TextBox x:Name="TxtCropH" Grid.Column="2" FontSize="13" HorizontalContentAlignment="Center"
+                                                 Watermark="세로" TextChanged="TxtCropH_TextChanged"
+                                                 LostFocus="CropPixelBox_LostFocus" KeyDown="CropPixelBox_KeyDown"/>
+                                        <TextBlock Grid.Column="3" Text="px" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                    </Grid>
+                                    <TextBlock x:Name="TxtCropInfo" Text="자르기 영역: 전체 (100%)" FontSize="11.5" Foreground="{DynamicResource TextSecondary}"/>
+                                </StackPanel>
+
+                                <Border Height="1" Background="{DynamicResource BorderSubtle}" Margin="0,4"/>
+
+                                <StackPanel Spacing="4">
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <TextBlock Text="미세 수평 맞추기 (회전)" FontSize="13" FontWeight="SemiBold"/>
+                                        <TextBlock x:Name="ValStraighten" Grid.Column="1" Text="0.0°" FontSize="12" Foreground="{DynamicResource AccentBrush}"/>
+                                    </Grid>
+                                    <Slider x:Name="SldStraighten" Minimum="-45" Maximum="45" Value="0" ValueChanged="SldStraighten_Changed"/>
+                                </StackPanel>
+
+                                <Button Classes="secondaryBtn" Content="자르기 및 회전 초기화" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="BtnResetCrop_Click"/>
+                            </StackPanel>
+
+                            <!-- TAB 4: MARKUP & MOSAIC -->
+                            <StackPanel x:Name="PanelMarkup" Spacing="10" IsVisible="False">
+                                <TextBlock Text="도구 선택 (사진 위를 드래그 / 클릭)" FontSize="13" FontWeight="SemiBold"/>
+                                <UniformGrid Columns="2">
+                                    <Border Background="{DynamicResource BgPanelHover}" CornerRadius="6" Margin="3"><RadioButton x:Name="ToolRect" Theme="{StaticResource SegTabTheme}" GroupName="MarkupTool" Content="⬜ 사각형" IsChecked="True" Padding="8,7"/></Border>
+                                    <Border Background="{DynamicResource BgPanelHover}" CornerRadius="6" Margin="3"><RadioButton x:Name="ToolArrow" Theme="{StaticResource SegTabTheme}" GroupName="MarkupTool" Content="↗ 화살표" Padding="8,7"/></Border>
+                                    <Border Background="{DynamicResource BgPanelHover}" CornerRadius="6" Margin="3"><RadioButton x:Name="ToolMosaic" Theme="{StaticResource SegTabTheme}" GroupName="MarkupTool" Content="▒ 모자이크" Padding="8,7"/></Border>
+                                    <Border Background="{DynamicResource BgPanelHover}" CornerRadius="6" Margin="3"><RadioButton x:Name="ToolText" Theme="{StaticResource SegTabTheme}" GroupName="MarkupTool" Content="T 텍스트" Padding="8,7"/></Border>
+                                </UniformGrid>
+
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="텍스트 내용 (T 도구 사용 시 클릭 위치에 삽입)" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
+                                    <TextBox x:Name="TxtAnnotationText" Text="메모" FontSize="13"/>
+                                </StackPanel>
+
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="색상" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <Button Width="28" Height="28" CornerRadius="14" Background="#FF4B4B" Tag="#FF4B4B" Click="ColorSwatch_Click"/>
+                                        <Button Width="28" Height="28" CornerRadius="14" Background="#FFD43B" Tag="#FFD43B" Click="ColorSwatch_Click"/>
+                                        <Button Width="28" Height="28" CornerRadius="14" Background="#4F8CFF" Tag="#4F8CFF" Click="ColorSwatch_Click"/>
+                                        <Button Width="28" Height="28" CornerRadius="14" Background="#37D67A" Tag="#37D67A" Click="ColorSwatch_Click"/>
+                                        <Button Width="28" Height="28" CornerRadius="14" Background="#FFFFFF" Tag="#FFFFFF" Click="ColorSwatch_Click"/>
+                                        <Button Width="28" Height="28" CornerRadius="14" Background="#111111" BorderBrush="#666" BorderThickness="1" Tag="#111111" Click="ColorSwatch_Click"/>
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <StackPanel Spacing="2">
+                                    <Grid ColumnDefinitions="*,Auto"><TextBlock Text="선 굵기 / 글자 크기" FontSize="12"/><TextBlock x:Name="ValStroke" Grid.Column="1" Text="4" FontSize="12" Foreground="{DynamicResource AccentBrush}"/></Grid>
+                                    <Slider x:Name="SldStroke" Minimum="2" Maximum="14" Value="4" ValueChanged="SldStroke_Changed"/>
+                                </StackPanel>
+
+                                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
+                                    <Button Classes="secondaryBtn" Content="마지막 삭제" Click="BtnUndoAnnotation_Click"/>
+                                    <Button Classes="secondaryBtn" Content="주석 전체 삭제" Click="BtnClearAnnotations_Click"/>
+                                </StackPanel>
+                            </StackPanel>
+
+                            <!-- TAB 5: RESIZE & COMPRESS (INTEGRATED) -->
+                            <StackPanel x:Name="PanelResize" Spacing="10" IsVisible="False">
+                                <TextBlock Text="이미지 리사이즈 (크기 조절)" FontSize="13.5" FontWeight="SemiBold"/>
+                                <ComboBox x:Name="CmbResizeMode" HorizontalAlignment="Stretch" SelectionChanged="ResizeOption_Changed">
+                                    <ComboBoxItem Content="원본 크기 유지 (기본)" Tag="KeepOriginal"/>
+                                    <ComboBoxItem Content="긴 변 최대 크기 (확대 안 함)" Tag="ByMaxDimension"/>
+                                    <ComboBoxItem Content="픽셀 직접 지정" Tag="ByPixels"/>
+                                    <ComboBoxItem Content="비율 (%) 조절" Tag="ByPercent"/>
+                                </ComboBox>
+
+                                <!-- Quick Presets -->
+                                <WrapPanel Orientation="Horizontal">
+                                    <Button Classes="secondaryBtn" Content="원본" Padding="8,4" FontSize="11.5" Margin="0,0,5,5" Click="ResizePreset_Original"/>
+                                    <Button Classes="secondaryBtn" Content="FHD 1920" Padding="8,4" FontSize="11.5" Margin="0,0,5,5" Click="ResizePreset_Fhd"/>
+                                    <Button Classes="secondaryBtn" Content="웹용 1280" Padding="8,4" FontSize="11.5" Margin="0,0,5,5" Click="ResizePreset_Web"/>
+                                    <Button Classes="secondaryBtn" Content="블로그 800" Padding="8,4" FontSize="11.5" Margin="0,0,5,5" Click="ResizePreset_Blog"/>
+                                    <Button Classes="secondaryBtn" Content="50% 축소" Padding="8,4" FontSize="11.5" Margin="0,0,5,5" Click="ResizePreset_Half"/>
+                                </WrapPanel>
+
+                                <StackPanel x:Name="PnlResizeMaxDim" Orientation="Horizontal" Spacing="8" IsVisible="False">
+                                    <TextBlock Text="긴 변 최대:" VerticalAlignment="Center" FontSize="12.5"/>
+                                    <TextBox x:Name="TxtResizeMaxDim" Text="1920" Width="90" TextChanged="ResizeText_Changed"/>
+                                    <TextBlock Text="px" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
+                                </StackPanel>
+
+                                <StackPanel x:Name="PnlResizePixels" Spacing="6" IsVisible="False">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <TextBlock Text="가로:" VerticalAlignment="Center" FontSize="12.5"/>
+                                        <TextBox x:Name="TxtResizeW" Text="1920" Width="82" TextChanged="TxtResizeW_Changed"/>
+                                        <TextBlock Text="× 세로:" VerticalAlignment="Center" FontSize="12.5"/>
+                                        <TextBox x:Name="TxtResizeH" Text="1080" Width="82" TextChanged="TxtResizeH_Changed"/>
+                                    </StackPanel>
+                                    <CheckBox x:Name="ChkResizeAspect" Content="가로/세로 비율 유지" IsChecked="True" IsCheckedChanged="ResizeOption_Changed"/>
+                                </StackPanel>
+
+                                <StackPanel x:Name="PnlResizePercent" Orientation="Horizontal" Spacing="8" IsVisible="False">
+                                    <TextBlock Text="비율:" VerticalAlignment="Center" FontSize="12.5"/>
+                                    <TextBox x:Name="TxtResizePercent" Text="50" Width="80" TextChanged="ResizeText_Changed"/>
+                                    <TextBlock Text="%" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
+                                </StackPanel>
+
+                                <Border Height="1" Background="{DynamicResource BorderSubtle}" Margin="0,2"/>
+
+                                <TextBlock Text="출력 포맷 및 용량 압축" FontSize="13.5" FontWeight="SemiBold"/>
+                                <ComboBox x:Name="CmbOutputFormat" HorizontalAlignment="Stretch" SelectionChanged="ResizeOption_Changed">
+                                    <ComboBoxItem Content="원본 포맷 유지 (기본)" Tag="KeepOriginal"/>
+                                    <ComboBoxItem Content="JPEG (.jpg — 호환성 최고)" Tag="Jpeg"/>
+                                    <ComboBoxItem Content="WebP (.webp — 초고압축 추천)" Tag="WebP"/>
+                                    <ComboBoxItem Content="PNG (.png — 무손실)" Tag="Png"/>
+                                    <ComboBoxItem Content="AVIF (.avif — 차세대 압축)" Tag="Avif"/>
+                                </ComboBox>
+
+                                <StackPanel Spacing="2">
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <TextBlock Text="압축 품질" FontSize="12.5"/>
+                                        <TextBlock x:Name="ValOutputQuality" Grid.Column="1" Text="92%" FontSize="12" Foreground="{DynamicResource AccentBrush}"/>
+                                    </Grid>
+                                    <Slider x:Name="SldOutputQuality" Minimum="10" Maximum="100" Value="92" ValueChanged="SldOutputQuality_Changed"/>
+                                </StackPanel>
+
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <CheckBox x:Name="ChkTargetSize" Content="목표 용량:" IsChecked="False" IsCheckedChanged="ChkTargetSize_Changed"/>
+                                    <TextBox x:Name="TxtTargetKB" Text="500" Width="76" IsEnabled="False" TextChanged="ResizeText_Changed"/>
+                                    <TextBlock Text="KB 이하 자동" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
+                                </StackPanel>
+
+                                <CheckBox x:Name="ChkStripExif" Content="EXIF / GPS 메타데이터 제거" IsChecked="False" IsCheckedChanged="ResizeOption_Changed"/>
+
+                                <!-- Live Estimated Output Size Card -->
+                                <Border Background="#182742" BorderBrush="#2D4A7C" BorderThickness="1" CornerRadius="8" Padding="12,9">
+                                    <StackPanel Spacing="3">
+                                        <TextBlock Text="예상 저장 크기" FontSize="11" FontWeight="SemiBold" Foreground="#7EB2FF"/>
+                                        <TextBlock x:Name="TxtSizeEstimate" Text="옵션을 변경하면 예상 용량이 표시됩니다." FontSize="12.5" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <Button x:Name="BtnOpenBatchResize" Classes="secondaryBtn" Content="📦 폴더 전체 일괄 리사이즈..."
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="BtnOpenBatchResize_Click"/>
+                            </StackPanel>
+                        </Grid>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- BOTTOM SAVE BAR -->
+        <Border Grid.Row="2" Background="{DynamicResource BgPanel}"
+                BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="18,0">
+            <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+                <TextBlock x:Name="TxtEditStatus" Grid.Column="0" Text="편집 중 — 저장 시 원본 고해상도에 최종 적용됩니다." FontSize="12.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,14,0"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                    <Button Classes="secondaryBtn" Content="취소" MinWidth="80" HorizontalContentAlignment="Center" Click="BtnCancel_Click"/>
+                    <Button x:Name="BtnSaveOverwrite" Classes="secondaryBtn" Content="원본 덮어쓰기" Click="BtnSaveOverwrite_Click"/>
+                    <Button x:Name="BtnSaveCopy" Classes="primaryBtn" Content="사본으로 저장 (_edited)" Click="BtnSaveCopy_Click"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

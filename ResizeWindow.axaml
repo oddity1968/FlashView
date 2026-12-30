@@ -1,0 +1,173 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="FlashView.ResizeWindow"
+        Title="이미지 리사이즈 — FlashView"
+        Icon="avares://FlashView/Assets/flashview.ico"
+        Width="660" Height="700"
+        MinWidth="560" MinHeight="540"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource BgCanvas}"
+        Foreground="{DynamicResource TextPrimary}">
+
+    <Grid RowDefinitions="Auto,*,60">
+        <!-- TOP MODE SWITCH (SINGLE VS BATCH) -->
+        <Border Grid.Row="0" Background="{DynamicResource BgPanel}"
+                BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1" Padding="20,12">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                    <TextBlock Text="📐 이미지 리사이즈" FontSize="17" FontWeight="Bold"/>
+                    <TextBlock x:Name="TxtSourceSummary" Text="" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0"
+                               TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding #TxtSourceSummary.Text}"/>
+                </StackPanel>
+                <Border Grid.Column="1" Background="{DynamicResource BgCanvas}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="3" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <RadioButton x:Name="RadSingle" Theme="{StaticResource SegTabTheme}" GroupName="TargetScope" Content="현재 사진 (1장)" IsChecked="True" IsCheckedChanged="Scope_Changed" Padding="10,5"/>
+                        <RadioButton x:Name="RadBatch" Theme="{StaticResource SegTabTheme}" GroupName="TargetScope" Content="폴더 전체 일괄" IsCheckedChanged="Scope_Changed" Padding="10,5"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- MAIN SETTINGS SCROLL -->
+        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="20,16">
+            <StackPanel Spacing="12">
+                <!-- 1. RESIZE CARD -->
+                <Border Classes="settingCard" Margin="0">
+                    <StackPanel Spacing="10">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Grid.Column="0" Text="이미지 리사이즈 (크기 조절)" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="CmbResizeMode" Grid.Column="1" MinWidth="190" SelectionChanged="Option_Changed">
+                                <ComboBoxItem Content="긴 변 최대 크기 (추천)" Tag="ByMaxDimension"/>
+                                <ComboBoxItem Content="픽셀 직접 지정" Tag="ByPixels"/>
+                                <ComboBoxItem Content="비율 (%) 조절" Tag="ByPercent"/>
+                                <ComboBoxItem Content="원본 크기 유지" Tag="KeepOriginal"/>
+                            </ComboBox>
+                        </Grid>
+
+                        <!-- Quick Presets -->
+                        <WrapPanel Orientation="Horizontal">
+                            <TextBlock Text="빠른 프리셋:" FontSize="12" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="0,4,8,4"/>
+                            <Button Classes="secondaryBtn" Content="FHD 1920" Padding="10,4" FontSize="12" Margin="0,0,6,4" Click="Preset_Fhd"/>
+                            <Button Classes="secondaryBtn" Content="웹용 1280" Padding="10,4" FontSize="12" Margin="0,0,6,4" Click="Preset_Web"/>
+                            <Button Classes="secondaryBtn" Content="블로그 800" Padding="10,4" FontSize="12" Margin="0,0,6,4" Click="Preset_Blog"/>
+                            <Button Classes="secondaryBtn" Content="50% 축소" Padding="10,4" FontSize="12" Margin="0,0,6,4" Click="Preset_Half"/>
+                            <Button Classes="secondaryBtn" Content="원본 크기" Padding="10,4" FontSize="12" Margin="0,0,0,4" Click="Preset_Original"/>
+                        </WrapPanel>
+
+                        <!-- Max Dimension Panel -->
+                        <WrapPanel x:Name="PnlMaxDim" Orientation="Horizontal" IsVisible="True">
+                            <TextBlock Text="긴 변 최대 픽셀:" VerticalAlignment="Center" FontSize="13" Margin="0,0,8,4"/>
+                            <TextBox x:Name="TxtMaxDim" Text="1920" Width="100" Margin="0,0,8,4" TextChanged="OptionText_Changed"/>
+                            <TextBlock Text="px (작은 사진은 확대하지 않음)" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,4"/>
+                        </WrapPanel>
+
+                        <!-- Pixels Panel -->
+                        <WrapPanel x:Name="PnlPixels" Orientation="Horizontal" IsVisible="False">
+                            <TextBlock Text="가로:" VerticalAlignment="Center" FontSize="13" Margin="0,0,6,4"/>
+                            <TextBox x:Name="TxtWidth" Text="1920" Width="90" Margin="0,0,8,4" TextChanged="TxtWidth_Changed"/>
+                            <TextBlock Text="×  세로:" VerticalAlignment="Center" FontSize="13" Margin="0,0,6,4"/>
+                            <TextBox x:Name="TxtHeight" Text="1080" Width="90" Margin="0,0,6,4" TextChanged="TxtHeight_Changed"/>
+                            <TextBlock Text="px" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,12,4"/>
+                            <CheckBox x:Name="ChkKeepAspect" Content="비율 유지" IsChecked="True" Margin="0,0,0,4" IsCheckedChanged="Option_Changed"/>
+                        </WrapPanel>
+
+                        <!-- Percent Panel -->
+                        <WrapPanel x:Name="PnlPercent" Orientation="Horizontal" IsVisible="False">
+                            <TextBlock Text="리사이즈 비율:" VerticalAlignment="Center" FontSize="13" Margin="0,0,8,4"/>
+                            <TextBox x:Name="TxtPercent" Text="50" Width="80" Margin="0,0,8,4" TextChanged="OptionText_Changed"/>
+                            <TextBlock Text="% (예: 50 = 가로·세로 절반)" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,4"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- 2. COMPRESSION & FORMAT CARD -->
+                <Border Classes="settingCard" Margin="0">
+                    <StackPanel Spacing="10">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock Text="출력 포맷 및 압축" FontSize="14" FontWeight="SemiBold"/>
+                                <TextBlock Text="WebP 또는 JPEG로 변환하면 화질 손실을 최소화하며 용량을 크게 줄일 수 있습니다." FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <ComboBox x:Name="CmbFormat" Grid.Column="1" MinWidth="190" VerticalAlignment="Center" SelectionChanged="Option_Changed">
+                                <ComboBoxItem Content="JPEG (.jpg — 호환성 최고)" Tag="Jpeg"/>
+                                <ComboBoxItem Content="WebP (.webp — 초고압축)" Tag="WebP"/>
+                                <ComboBoxItem Content="원본 포맷 유지" Tag="KeepOriginal"/>
+                                <ComboBoxItem Content="PNG (.png — 무손실)" Tag="Png"/>
+                                <ComboBoxItem Content="AVIF (.avif — 차세대 압축)" Tag="Avif"/>
+                            </ComboBox>
+                        </Grid>
+
+                        <!-- Quality Slider -->
+                        <Grid x:Name="PnlQuality" ColumnDefinitions="Auto,*,54">
+                            <TextBlock Grid.Column="0" Text="압축 품질:" VerticalAlignment="Center" FontSize="13" Margin="0,0,12,0"/>
+                            <Slider x:Name="SldQuality" Grid.Column="1" Minimum="10" Maximum="100" Value="85" TickFrequency="5" IsSnapToTickEnabled="False" ValueChanged="SldQuality_ValueChanged"/>
+                            <TextBlock x:Name="TxtQualityValue" Grid.Column="2" Text="85%" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </Grid>
+
+                        <!-- Target File Size Mode -->
+                        <WrapPanel Orientation="Horizontal">
+                            <CheckBox x:Name="ChkTargetSize" Content="목표 용량 자동 맞춤:" IsChecked="False" Margin="0,0,8,4" IsCheckedChanged="ChkTargetSize_Changed"/>
+                            <TextBox x:Name="TxtTargetKB" Text="500" Width="84" IsEnabled="False" Margin="0,0,8,4" TextChanged="OptionText_Changed"/>
+                            <TextBlock Text="KB 이하 (최적 품질 자동 탐색)" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,4"/>
+                        </WrapPanel>
+
+                        <CheckBox x:Name="ChkStripExif" IsChecked="True" IsCheckedChanged="Option_Changed">
+                            <TextBlock Text="EXIF / GPS 메타데이터 제거 (용량 추가 절감 및 위치정보 보호)" TextWrapping="Wrap"/>
+                        </CheckBox>
+                    </StackPanel>
+                </Border>
+
+                <!-- 3. LIVE SIZE ESTIMATE BANNER -->
+                <Border Background="#182742" BorderBrush="#2D4A7C" BorderThickness="1" CornerRadius="8" Padding="14,10">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <TextBlock Text="실시간 예상 결과 (현재 사진 기준)" FontSize="11.5" FontWeight="SemiBold" Foreground="#7EB2FF"/>
+                            <TextBlock x:Name="TxtEstimate" Text="계산 중..." FontSize="13.5" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                        </StackPanel>
+                        <Button Grid.Column="1" Classes="iconBtn" Content="↻" ToolTip.Tip="예상 용량 다시 계산" Click="BtnRecalc_Click" Foreground="#DCEBFF"/>
+                    </Grid>
+                </Border>
+
+                <!-- 4. OUTPUT / SAVE OPTIONS -->
+                <Border Classes="settingCard" Margin="0">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="저장 방식" FontSize="14" FontWeight="SemiBold"/>
+
+                        <!-- Single Save Options -->
+                        <StackPanel x:Name="PnlSingleSave" Spacing="6" IsVisible="True">
+                            <RadioButton x:Name="RadSaveNew" GroupName="SaveMode" IsChecked="True">
+                                <TextBlock Text="새 파일로 저장 (원본 보존 — 파일명 뒤에 _resized 추가)" TextWrapping="Wrap"/>
+                            </RadioButton>
+                            <RadioButton x:Name="RadOverwrite" GroupName="SaveMode">
+                                <TextBlock Text="원본 파일 덮어쓰기 (주의: 되돌릴 수 없음)" TextWrapping="Wrap"/>
+                            </RadioButton>
+                        </StackPanel>
+
+                        <!-- Batch Save Options -->
+                        <StackPanel x:Name="PnlBatchSave" Spacing="8" IsVisible="False">
+                            <TextBlock Text="일괄 처리 결과 저장 폴더 (원본은 안전하게 보존됩니다):" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBox x:Name="TxtBatchOutFolder" Grid.Column="0" Margin="0,0,8,0"/>
+                                <Button Grid.Column="1" Classes="secondaryBtn" Content="폴더 선택..." Click="BtnPickBatchFolder_Click"/>
+                            </Grid>
+                            <ProgressBar x:Name="PrgBatch" Height="8" Minimum="0" Maximum="100" Value="0" IsVisible="False"/>
+                            <TextBlock x:Name="TxtBatchStatus" Text="" FontSize="12" Foreground="{DynamicResource AccentBrush}" IsVisible="False"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- BOTTOM ACTION BAR -->
+        <Border Grid.Row="2" Background="{DynamicResource BgPanel}"
+                BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="20,0">
+            <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+                <TextBlock x:Name="TxtFooterStatus" Grid.Column="0" Text="" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                    <Button x:Name="BtnCancel" Classes="secondaryBtn" Content="닫기" MinWidth="84" HorizontalContentAlignment="Center" Click="BtnCancel_Click"/>
+                    <Button x:Name="BtnExecute" Classes="primaryBtn" Content="저장 실행" MinWidth="136" HorizontalContentAlignment="Center" Click="BtnExecute_Click"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

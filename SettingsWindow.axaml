@@ -1,0 +1,303 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="FlashView.SettingsWindow"
+        Title="설정 — FlashView"
+        Icon="avares://FlashView/Assets/flashview.ico"
+        Width="900" Height="640"
+        MinWidth="700" MinHeight="480"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource BgCanvas}"
+        Foreground="{DynamicResource TextPrimary}">
+
+    <Grid RowDefinitions="*,58">
+        <Grid Grid.Row="0" ColumnDefinitions="204,*">
+            <!-- LEFT SIDEBAR -->
+            <Border Grid.Column="0" Background="{DynamicResource BgPanel}"
+                    BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,1,0" Padding="8,14">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="⚙ 설정" FontSize="18" FontWeight="Bold" Margin="10,4,0,14"/>
+                    <RadioButton x:Name="NavGeneral" GroupName="SettingsNav" Content="🎨  일반 및 보기" IsChecked="True" IsCheckedChanged="Nav_Checked" Padding="10,8"/>
+                    <RadioButton x:Name="NavPerformance" GroupName="SettingsNav" Content="⚡  성능 및 캐시" IsCheckedChanged="Nav_Checked" Padding="10,8"/>
+                    <RadioButton x:Name="NavShortcuts" GroupName="SettingsNav" Content="⌨  단축키" IsCheckedChanged="Nav_Checked" Padding="10,8"/>
+                    <RadioButton x:Name="NavAssociations" GroupName="SettingsNav" Content="🔗  파일 연결" IsCheckedChanged="Nav_Checked" Padding="10,8"/>
+                    <RadioButton x:Name="NavUpdates" GroupName="SettingsNav" Content="🔄  업데이트" IsCheckedChanged="Nav_Checked" Padding="10,8"/>
+                </StackPanel>
+            </Border>
+
+            <!-- RIGHT CONTENT AREA -->
+            <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="24,20">
+                <Grid>
+                    <!-- SECTION 1: GENERAL & VIEWING -->
+                    <StackPanel x:Name="PanelGeneral" IsVisible="True">
+                        <TextBlock Text="일반 및 보기" FontSize="20" FontWeight="Bold" Margin="0,0,0,16"/>
+
+                        <Border Classes="settingCard">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                    <TextBlock Text="앱 테마" FontSize="14" FontWeight="SemiBold"/>
+                                    <TextBlock Text="창 배경 및 패널 색상을 다크 또는 라이트 모드로 전환합니다." FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                </StackPanel>
+                                <ComboBox x:Name="CmbTheme" Grid.Column="1" VerticalAlignment="Center" MinWidth="170">
+                                    <ComboBoxItem Content="다크 모드" Tag="Dark"/>
+                                    <ComboBoxItem Content="라이트 모드" Tag="Light"/>
+                                </ComboBox>
+                            </Grid>
+                        </Border>
+
+                        <Border Classes="settingCard">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                    <TextBlock Text="마우스 휠 동작" FontSize="14" FontWeight="SemiBold"/>
+                                    <TextBlock Text="Shift 키를 누른 채 휠을 돌리면 반대 동작이 실행됩니다." FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                </StackPanel>
+                                <ComboBox x:Name="CmbWheelMode" Grid.Column="1" VerticalAlignment="Center" MinWidth="200">
+                                    <ComboBoxItem Content="확대 / 축소 (기본)" Tag="Zoom"/>
+                                    <ComboBoxItem Content="다음 / 이전 사진 넘기기" Tag="Navigate"/>
+                                </ComboBox>
+                            </Grid>
+                        </Border>
+
+                        <Border Classes="settingCard">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                    <TextBlock Text="작은 이미지 창에 맞춰 확대" FontSize="14" FontWeight="SemiBold"/>
+                                    <TextBlock Text="창보다 작은 사진도 '창에 맞춤' 모드에서 화면에 가득 차게 확대합니다." FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                </StackPanel>
+                                <CheckBox x:Name="ChkUpscaleFit" Grid.Column="1" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+
+                        <Border Classes="settingCard">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                    <TextBlock Text="폴더 끝에서 처음으로 순환" FontSize="14" FontWeight="SemiBold"/>
+                                    <TextBlock Text="마지막 사진에서 다음을 누르면 첫 사진으로 이동합니다." FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                </StackPanel>
+                                <CheckBox x:Name="ChkLoopNav" Grid.Column="1" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+
+                        <Border Classes="settingCard">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                    <TextBlock Text="시작 시 하단 필름스트립 표시" FontSize="14" FontWeight="SemiBold"/>
+                                    <TextBlock Text="앱을 열 때 하단 썸네일 바를 기본으로 표시합니다." FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                </StackPanel>
+                                <CheckBox x:Name="ChkFilmstripStart" Grid.Column="1" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+
+                        <Border Classes="settingCard">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                    <TextBlock Text="상단 디코딩 속도 배지 표시" FontSize="14" FontWeight="SemiBold"/>
+                                    <TextBlock Text="상단 툴바에 이미지 로드 속도(ms ⚡)를 실시간으로 표시합니다." FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                </StackPanel>
+                                <CheckBox x:Name="ChkSpeedBadge" Grid.Column="1" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+
+                        <Border Classes="settingCard">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                    <TextBlock Text="삭제 전 확인 메시지 표시" FontSize="14" FontWeight="SemiBold"/>
+                                    <TextBlock Text="끄면 Delete 키로 즉시 휴지통으로 보냅니다 (빠른 사진 정리 추천)." FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                </StackPanel>
+                                <CheckBox x:Name="ChkConfirmDelete" Grid.Column="1" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- SECTION 2: PERFORMANCE & CACHE -->
+                    <StackPanel x:Name="PanelPerformance" IsVisible="False">
+                        <TextBlock Text="성능 및 캐시" FontSize="20" FontWeight="Bold" Margin="0,0,0,16"/>
+
+                        <Border Classes="settingCard">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                    <TextBlock Text="메모리 캐시 한도" FontSize="14" FontWeight="SemiBold"/>
+                                    <TextBlock Text="디코딩된 원본 이미지를 메모리에 유지할 최대 용량입니다." FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                </StackPanel>
+                                <ComboBox x:Name="CmbCacheLimit" Grid.Column="1" VerticalAlignment="Center" MinWidth="180">
+                                    <ComboBoxItem Content="256 MB (절약)" Tag="256"/>
+                                    <ComboBoxItem Content="512 MB (권장)" Tag="512"/>
+                                    <ComboBoxItem Content="1024 MB (고속)" Tag="1024"/>
+                                    <ComboBoxItem Content="2048 MB (최대)" Tag="2048"/>
+                                </ComboBox>
+                            </Grid>
+                        </Border>
+
+                        <Border Classes="settingCard">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                    <TextBlock Text="사전 로딩(프리페치) 장수" FontSize="14" FontWeight="SemiBold"/>
+                                    <TextBlock Text="진행 방향의 다음 사진을 백그라운드에서 미리 디코딩합니다." FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                </StackPanel>
+                                <ComboBox x:Name="CmbPrefetchCount" Grid.Column="1" VerticalAlignment="Center" MinWidth="180">
+                                    <ComboBoxItem Content="사용 안 함 (0장)" Tag="0"/>
+                                    <ComboBoxItem Content="1장 미리 로드" Tag="1"/>
+                                    <ComboBoxItem Content="3장 미리 로드 (권장)" Tag="3"/>
+                                    <ComboBoxItem Content="5장 미리 로드" Tag="5"/>
+                                </ComboBox>
+                            </Grid>
+                        </Border>
+
+                        <Border Classes="settingCard">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                    <TextBlock Text="확대/축소 렌더링 품질" FontSize="14" FontWeight="SemiBold"/>
+                                    <TextBlock Text="자동 모드는 조작 중 초고속 렌더링 후 멈추면 고화질로 전환합니다." FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                </StackPanel>
+                                <ComboBox x:Name="CmbRenderQuality" Grid.Column="1" VerticalAlignment="Center" MinWidth="200">
+                                    <ComboBoxItem Content="자동 (속도+화질 권장)" Tag="Auto"/>
+                                    <ComboBoxItem Content="항상 최고 화질" Tag="AlwaysHigh"/>
+                                    <ComboBoxItem Content="항상 최고 속도" Tag="AlwaysFast"/>
+                                </ComboBox>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- SECTION 3: SHORTCUTS -->
+                    <StackPanel x:Name="PanelShortcuts" IsVisible="False">
+                        <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+                            <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                                <TextBlock Text="단축키 설정" FontSize="20" FontWeight="Bold"/>
+                                <TextBlock Text="단축키 버튼을 클릭한 뒤 원하는 키 조합을 누르세요. (Esc: 취소, Backspace: 해제)" FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                            </StackPanel>
+                            <Button Grid.Column="1" VerticalAlignment="Center" Classes="secondaryBtn" Content="단축키 초기화" Click="BtnResetShortcuts_Click"/>
+                        </Grid>
+
+                        <TextBlock x:Name="TxtShortcutHint" Text="" FontSize="12" Foreground="{DynamicResource AccentBrush}" TextWrapping="Wrap" Margin="0,0,0,8" IsVisible="False"/>
+
+                        <ItemsControl x:Name="ShortcutsList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderSubtle}"
+                                            BorderThickness="1" CornerRadius="6" Padding="14,8" Margin="0,0,0,6">
+                                        <Grid ColumnDefinitions="*,Auto">
+                                            <TextBlock Grid.Column="0" Text="{Binding Label}" FontSize="13.5" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"/>
+                                            <Button Grid.Column="1" MinWidth="150" HorizontalContentAlignment="Center"
+                                                    Classes="secondaryBtn"
+                                                    Content="{Binding DisplayGesture}"
+                                                    Tag="{Binding Id}"
+                                                    Click="BtnRecordShortcut_Click"/>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+
+                    <!-- SECTION 4: FILE ASSOCIATIONS -->
+                    <StackPanel x:Name="PanelAssociations" IsVisible="False">
+                        <TextBlock Text="파일 연결 및 기본 앱" FontSize="20" FontWeight="Bold" Margin="0,0,0,6"/>
+                        <TextBlock Text="관리자 권한 없이 현재 사용자 계정에 FlashView를 등록하여 기본 사진 앱 및 탐색기 연결 프로그램으로 지정할 수 있습니다."
+                                   FontSize="12.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,16"/>
+
+                        <Border Classes="settingCard" MinHeight="84">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                    <TextBlock Text="등록 상태" FontSize="14" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="TxtAssocStatus" Text="확인 중..." FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                </StackPanel>
+                                <Button Grid.Column="1" VerticalAlignment="Center" Classes="primaryBtn" Content="시스템 기본 앱 설정 열기 ↗" Click="BtnOpenDefaultApps_Click"/>
+                            </Grid>
+                        </Border>
+
+                        <Border Classes="settingCard">
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="연결할 이미지 포맷 그룹" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                <CheckBox x:Name="ChkExtStandard" IsChecked="True">
+                                    <TextBlock Text="기본 이미지 (.jpg, .jpeg, .png, .bmp, .gif, .tif, .tiff, .ico, .jfif)" TextWrapping="Wrap"/>
+                                </CheckBox>
+                                <CheckBox x:Name="ChkExtModern" IsChecked="True">
+                                    <TextBlock Text="최신 웹/모바일 (.webp, .heic, .heif, .avif, .jxl)" TextWrapping="Wrap"/>
+                                </CheckBox>
+                                <CheckBox x:Name="ChkExtRaw" IsChecked="False">
+                                    <TextBlock Text="카메라 RAW (.cr2, .cr3, .nef, .arw, .dng, .orf, .rw2, .raf, .pef, .srw)" TextWrapping="Wrap"/>
+                                </CheckBox>
+                                <CheckBox x:Name="ChkExtDesign" IsChecked="False">
+                                    <TextBlock Text="디자인 포맷 (.psd, .tga, .dds)" TextWrapping="Wrap"/>
+                                </CheckBox>
+
+                                <WrapPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <Button Classes="primaryBtn" Content="선택한 확장자 등록" Margin="0,0,10,6" Click="BtnRegisterAssoc_Click"/>
+                                    <Button Classes="secondaryBtn" Content="모든 연결 등록 해제" Margin="0,0,0,6" Click="BtnUnregisterAssoc_Click"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border x:Name="CardContextMenu" Classes="settingCard">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                    <TextBlock Text="탐색기 우클릭 메뉴에 'FlashView로 보기' 추가 (Windows)" FontSize="14" FontWeight="SemiBold"/>
+                                    <TextBlock Text="이미지 파일이나 폴더를 우클릭했을 때 바로 FlashView로 열 수 있습니다." FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                </StackPanel>
+                                <CheckBox x:Name="ChkContextMenu" Grid.Column="1" VerticalAlignment="Center" Click="ChkContextMenu_Click"/>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- SECTION 5: AUTO UPDATES -->
+                    <StackPanel x:Name="PanelUpdates" IsVisible="False">
+                        <TextBlock Text="자동 업데이트" FontSize="20" FontWeight="Bold" Margin="0,0,0,6"/>
+                        <TextBlock Text="GitHub Releases를 통해 현재 OS에 맞는 새 버전을 자동 확인하고 원클릭으로 업데이트합니다."
+                                   FontSize="12.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,16"/>
+
+                        <Border Classes="settingCard" MinHeight="84">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                    <TextBlock x:Name="TxtCurrentVersion" Text="현재 버전: v1.0.0" FontSize="14" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="TxtUpdateStatus" Text="'지금 업데이트 확인'을 눌러 최신 버전을 확인하세요." FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                </StackPanel>
+                                <Button x:Name="BtnCheckUpdate" Grid.Column="1" VerticalAlignment="Center" Classes="primaryBtn" Content="지금 업데이트 확인" Click="BtnCheckUpdate_Click"/>
+                            </Grid>
+                        </Border>
+
+                        <Border Classes="settingCard">
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="GitHub 저장소 (owner/repo 또는 URL)" FontSize="14" FontWeight="SemiBold"/>
+                                <TextBlock Text="예: oddity1968/FlashView" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
+                                <TextBox x:Name="TxtGitHubRepo" FontSize="13"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Classes="settingCard">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                    <TextBlock Text="앱 시작 시 백그라운드 자동 확인" FontSize="14" FontWeight="SemiBold"/>
+                                    <TextBlock Text="실행 속도에 영향을 주지 않도록 앱 로드 2초 뒤 백그라운드에서 새 버전을 확인합니다." FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                </StackPanel>
+                                <CheckBox x:Name="ChkAutoCheckUpdates" Grid.Column="1" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+
+                        <Border x:Name="UpdateResultCard" Classes="settingCard" IsVisible="False">
+                            <StackPanel Spacing="8">
+                                <TextBlock x:Name="TxtNewVersionTitle" Text="새 버전 사용 가능" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"/>
+                                <TextBlock x:Name="TxtReleaseNotes" Text="" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" MaxHeight="140"/>
+                                <ProgressBar x:Name="PrgUpdateDownload" Height="6" Minimum="0" Maximum="100" Value="0" IsVisible="False"/>
+                                <WrapPanel Orientation="Horizontal">
+                                    <Button x:Name="BtnInstallUpdate" Classes="primaryBtn" Content="지금 다운로드 및 설치" Margin="0,0,10,6" Click="BtnInstallUpdate_Click"/>
+                                    <Button Classes="secondaryBtn" Content="GitHub 릴리즈 페이지 열기 ↗" Margin="0,0,0,6" Click="BtnOpenReleasePage_Click"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+            </ScrollViewer>
+        </Grid>
+
+        <!-- BOTTOM ACTION BAR -->
+        <Border Grid.Row="1" Background="{DynamicResource BgPanel}"
+                BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="18,0">
+            <Grid ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Center">
+                <Button Grid.Column="0" Classes="secondaryBtn" Content="모든 설정 기본값 복원" Click="BtnResetAll_Click"/>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10">
+                    <Button Classes="secondaryBtn" Content="취소" MinWidth="84" HorizontalContentAlignment="Center" Click="BtnCancel_Click"/>
+                    <Button Classes="primaryBtn" Content="저장 및 적용" MinWidth="124" HorizontalContentAlignment="Center" Click="BtnSave_Click"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>
