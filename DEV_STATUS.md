@@ -35,20 +35,13 @@
 ### B. 멀티 PC 개발 및 자동 CI 구조
 - [x] `global.json` (.NET 10 고정), `.gitattributes`, `.gitignore`, `FlashView.sln`
 - [x] 공용 xUnit 테스트 스위트 (`tests/FlashView.Tests/OrganizerCoreTests.cs` — 코어 정리 + 로컬 AI 캐시/스마트뷰/눈감김 페널티 통합 검증)
-- [x] 멀티 OS 자동 CI 템플릿 준비 (`scripts/ci.yml.template` — GitHub `workflow` 토큰 스코프 추가 시 `.github/workflows/ci.yml`로 즉시 이동)
+- [x] 멀티 OS 자동 CI 활성화 (`.github/workflows/ci.yml` — Win/macOS/Linux 빌드+테스트 & Windows 최신 검증 스냅샷 아티팩트, `.github/workflows/release.yml` — 릴리스 테스트 게이트 포함)
 - [x] PC 전환 스크립트 (`scripts/bootstrap-pc.ps1`, `scripts/sync-start.ps1`, `scripts/sync-end.ps1`) & `publish-release.ps1` 경로 이식성 개선
 
 ---
 
 ## 2. 다음 작업 백로그 (다음 세션에서 바로 이어할 항목)
 
-0. **[1분 작업] GitHub Actions 자동 CI 워크플로우 활성화**:
-   - 현재 `gh` 토큰에 `workflow` 스코프가 없어 `ci.yml`을 `scripts/ci.yml.template`에 보관한 상태로 `origin/main` 동기화를 완료했습니다.
-   - 다음 세션 시작 시 터미널에서 아래 2줄을 실행하면 멀티 OS 자동 CI가 활성화됩니다:
-     ```powershell
-     & "C:\Program Files\GitHub CLI\gh.exe" auth refresh -h github.com -s workflow
-     Move-Item -Force .\scripts\ci.yml.template .\.github\workflows\ci.yml
-     ```
 1. **실제 대용량 사진 폴더 실사용 테스트 & 피드백 반영**:
    - 수천 장(HEIC/RAW/동영상/인물/풍경 혼합) 폴더로 `OrganizerWindow` 4개 탭 및 `[🧠 AI 분석]` 실사용 점검
    - 필요 시 인물 얼굴 바운딩 박스 오버레이 표시 토글 또는 얼굴 임베딩(ArcFace 등) 기반 동일 인물 클러스터링 확장 검토
