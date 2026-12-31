@@ -1,0 +1,16 @@
+# Ensure consistent line endings across Windows, macOS, and Linux development machines
+* text=auto eol=lf
+
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.sh text eol=lf
+
+*.png binary
+*.ico binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.heic binary
+*.zip binary
+*.db binary

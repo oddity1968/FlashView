@@ -1311,13 +1311,20 @@ public partial class MainWindow : Window
 
     private void OpenOrganizerWindow()
     {
+        string? currentViewerFolder = null;
+        if (_currentIndex >= 0 && _currentIndex < _entries.Count)
+            currentViewerFolder = Path.GetDirectoryName(_entries[_currentIndex].FullPath);
+        else if (_entries.Count > 0)
+            currentViewerFolder = Path.GetDirectoryName(_entries[0].FullPath);
+
         if (_organizerWindow is not null)
         {
+            _organizerWindow.SetSuggestedViewerFolder(currentViewerFolder);
             _organizerWindow.Activate();
             return;
         }
 
-        _organizerWindow = new OrganizerWindow(OpenVirtualGroupInViewerAsync);
+        _organizerWindow = new OrganizerWindow(OpenVirtualGroupInViewerAsync, currentViewerFolder);
         _organizerWindow.Closed += (_, _) => _organizerWindow = null;
         _organizerWindow.Show();
     }

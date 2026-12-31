@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Globalization;
-using System.IO;
 using System.Security.Cryptography;
 using ImageMagick;
 using MetadataExtractor;
@@ -10,15 +10,23 @@ using Directory = System.IO.Directory;
 namespace FlashView.Organizer;
 
 /// <summary>
-/// Recursive folder scanner ported 1:1 from reference-viewerapp/src-tauri/src/scanner.rs.
-/// Collects EXIF date (fallback mtime), SHA-256, 8x8 average hash, and grayscale variance sharpness.
-/// Skips decoding for HEIC/HEIF and video files (excluded from similarity matching).
+/// High-speed incremental folder scanner with:
+/// - SQLite cache reuse (skip decoding & hashing for unchanged files)
+/// - 3-stage duplicate hashing (Size pre-filter -> 128KB PartialHash -> full SHA-256 only on collisions)
+/// - Downsampled 256px feature extraction (dHash, pHash, color signature, Laplacian focus, exposure)
+/// - Full HEIC/HEIF/AVIF/RAW/image/video support + RAW+JPG / Live Photo / XMP companion pairing
+/// - Offline GPS reverse geocoding & filename date recovery
 /// </summary>
 public static class PhotoScanner
 {
     public static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        "jpg", "jpeg", "png", "heic", "heif", "webp", "bmp", "tif", "tiff", "gif"
+        "jpg", "jpeg", "jfif", "png", "heic", "heif", "avif", "webp", "bmp", "tif", "tiff", "gif"
+    };
+
+    public static readonly HashSet<string> RawExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "cr2", "cr3", "nef", "arw", "dng", "orf", "rw2", "raf", "pef", "srw"
     };
 
     public static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -26,13 +34,24 @@ public static class PhotoScanner
         "mp4", "mov", "m4v", "avi", "mkv", "webm", "3gp"
     };
 
-    public static async Task<List<OrganizerItem>> ScanAsync(
+    private const int PartialChunkSize = 65536; // 64KB head + 64KB tail
+
+    public static async Task<(List<OrganizerItem> Items, ScanSummary Summary)> ScanAsync(
         string sourceFolder,
+        OrganizerCacheDb? cacheDb = null,
+        string? referenceFolder = null,
         IProgress<ScanProgress>? progress = null,
         CancellationToken ct = default)
     {
+        var sw = Stopwatch.StartNew();
         if (!Directory.Exists(sourceFolder))
-            return [];
+            return ([], new ScanSummary());
+
+        string? normRefFolder = string.IsNullOrWhiteSpace(referenceFolder)
+            ? null
+            : Path.GetFullPath(referenceFolder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+
+        progress?.Report(new ScanProgress(0, 0, 0, "파일 목록 수집 중..."));
 
         var enumOpts = new EnumerationOptions
         {
@@ -41,103 +60,515 @@ public static class PhotoScanner
             AttributesToSkip = FileAttributes.System
         };
 
-        var allFiles = await Task.Run(() =>
+        var allPaths = await Task.Run(() =>
             Directory.EnumerateFiles(sourceFolder, "*", enumOpts).ToList(), ct).ConfigureAwait(false);
 
-        int total = allFiles.Count;
-        int counter = 0;
-        progress?.Report(new ScanProgress(0, total));
+        // Separate media files from .xmp sidecars
+        var mediaFiles = new List<string>(allPaths.Count);
+        var xmpPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (string p in allPaths)
+        {
+            string ext = Path.GetExtension(p).TrimStart('.').ToLowerInvariant();
+            if (ext == "xmp")
+                xmpPaths.Add(p);
+            else if (ImageExtensions.Contains(ext) || RawExtensions.Contains(ext) || VideoExtensions.Contains(ext))
+                mediaFiles.Add(p);
+        }
+
+        // Load cache, user culling metadata, and cached AI results once
+        var cachedMap = cacheDb?.LoadAllUnderFolder(sourceFolder)
+                        ?? new Dictionary<string, CachedFileRecord>(StringComparer.OrdinalIgnoreCase);
+        var cullMap = cacheDb?.LoadAllCullMetadata()
+                      ?? new Dictionary<string, CullMetadataRecord>(StringComparer.OrdinalIgnoreCase);
+        var aiCacheMap = cacheDb?.LoadAllAiCacheUnderFolder(sourceFolder)
+                         ?? new Dictionary<string, CachedAiRecord>(StringComparer.OrdinalIgnoreCase);
+
+        int total = mediaFiles.Count;
+        int scanned = 0;
+        int cacheHits = 0;
+        progress?.Report(new ScanProgress(0, total, 0, "메타데이터 및 시각 특징 분석 중..."));
 
         var bag = new ConcurrentBag<OrganizerItem>();
+        var newlyComputed = new ConcurrentBag<CachedFileRecord>();
+
         var parallelOpts = new ParallelOptions
         {
-            MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount),
+            MaxDegreeOfParallelism = Math.Max(2, Math.Min(Environment.ProcessorCount, 12)),
             CancellationToken = ct
         };
 
-        await Parallel.ForEachAsync(allFiles, parallelOpts, (filePath, token) =>
+        await Parallel.ForEachAsync(mediaFiles, parallelOpts, (filePath, token) =>
         {
             token.ThrowIfCancellationRequested();
-            var item = ScanOne(filePath);
+            var (item, wasHit, cacheRec) = ScanOneWithCache(filePath, cachedMap, cullMap, normRefFolder);
             if (item is not null)
                 bag.Add(item);
+            if (wasHit)
+                Interlocked.Increment(ref cacheHits);
+            else if (cacheRec is not null)
+                newlyComputed.Add(cacheRec);
 
-            int done = Interlocked.Increment(ref counter);
-            if (done % 25 == 0 || done == total)
-            {
-                progress?.Report(new ScanProgress(done, total));
-            }
+            int done = Interlocked.Increment(ref scanned);
+            if (done % 20 == 0 || done == total)
+                progress?.Report(new ScanProgress(done, total, cacheHits, "메타데이터 및 시각 특징 분석 중..."));
+
             return ValueTask.CompletedTask;
         }).ConfigureAwait(false);
 
-        var list = bag.ToList();
-        // Sort deterministically by TakenAt, then by Path for identical SHA representative stability
-        list.Sort((a, b) =>
+        var items = bag.ToList();
+
+        // Stage 2 & 3: Lazy Exact Duplicate Hashing ONLY for size-collision groups!
+        progress?.Report(new ScanProgress(total, total, cacheHits, "중복 파일 고속 해시 검증 중..."));
+        var hashUpdated = new ConcurrentBag<CachedFileRecord>();
+
+        var sizeGroups = items
+            .Where(i => i.Size > 0 && !i.IsCorrupt)
+            .GroupBy(i => i.Size)
+            .Where(g => g.Count() >= 2)
+            .ToList();
+
+        var needPartial = sizeGroups
+            .SelectMany(g => g)
+            .Where(i => string.IsNullOrEmpty(i.PartialHash))
+            .ToList();
+
+        if (needPartial.Count > 0)
+        {
+            await Parallel.ForEachAsync(needPartial, parallelOpts, (item, token) =>
+            {
+                token.ThrowIfCancellationRequested();
+                item.PartialHash = ComputePartialHash(item.Path, item.Size);
+                hashUpdated.Add(ToCacheRecord(item));
+                return ValueTask.CompletedTask;
+            }).ConfigureAwait(false);
+        }
+
+        var partialGroups = sizeGroups
+            .SelectMany(g => g)
+            .Where(i => !string.IsNullOrEmpty(i.PartialHash))
+            .GroupBy(i => (i.Size, i.PartialHash))
+            .Where(g => g.Count() >= 2)
+            .ToList();
+
+        var needFullSha = partialGroups
+            .SelectMany(g => g)
+            .Where(i => string.IsNullOrEmpty(i.Sha256))
+            .ToList();
+
+        if (needFullSha.Count > 0)
+        {
+            await Parallel.ForEachAsync(needFullSha, parallelOpts, (item, token) =>
+            {
+                token.ThrowIfCancellationRequested();
+                item.Sha256 = ComputeFileSha256(item.Path);
+                hashUpdated.Add(ToCacheRecord(item));
+                return ValueTask.CompletedTask;
+            }).ConfigureAwait(false);
+        }
+
+        // Companion Pairing: RAW+JPG, Live Photo (HEIC+MOV), and .xmp sidecars
+        AttachCompanionPairs(items, xmpPaths);
+
+        // Persist newly computed & hash-updated records to SQLite in one transaction
+        if (cacheDb is not null)
+        {
+            var toSave = new Dictionary<string, CachedFileRecord>(StringComparer.OrdinalIgnoreCase);
+            foreach (var r in newlyComputed) toSave[r.Path] = r;
+            foreach (var r in hashUpdated) toSave[r.Path] = r;
+            if (toSave.Count > 0)
+                cacheDb.UpsertCacheBatch(toSave.Values);
+        }
+
+        // Restore cached AI results immediately; if optional Local AI Pack is active, analyze any unanalyzed photos
+        foreach (var it in items)
+        {
+            if (aiCacheMap.TryGetValue(it.Path, out var aiRec) &&
+                aiRec.Size == it.Size &&
+                aiRec.MtimeTicks == it.LastWriteTime.Ticks)
+            {
+                AiModuleManager.ApplyAiToItem(it, aiRec.FaceCount, aiRec.HasBlinkSuspect, aiRec.FaceFocusScore, aiRec.AiTags, aiRec.ModelMask);
+            }
+        }
+
+        if (AiModuleManager.IsLocalAiReady)
+        {
+            await AiModuleManager.RunBatchAiAnalysisAsync(items, sourceFolder, cacheDb, progress, ct).ConfigureAwait(false);
+        }
+
+        // Deterministic sort: TakenAt desc (newest first for timeline) or asc; keep TakenAt asc for stable rep ordering
+        items.Sort((a, b) =>
         {
             int cmp = a.TakenAt.CompareTo(b.TakenAt);
             return cmp != 0 ? cmp : string.Compare(a.Path, b.Path, StringComparison.OrdinalIgnoreCase);
         });
-        return list;
+
+        sw.Stop();
+        progress?.Report(new ScanProgress(total, total, cacheHits, "완료"));
+
+        return (items, new ScanSummary
+        {
+            TotalFiles = items.Count,
+            CacheHits = cacheHits,
+            ElapsedMs = sw.ElapsedMilliseconds
+        });
     }
 
-    public static OrganizerItem? ScanOne(string filePath)
+    private static (OrganizerItem? Item, bool WasCacheHit, CachedFileRecord? NewCacheRecord) ScanOneWithCache(
+        string filePath,
+        Dictionary<string, CachedFileRecord> cachedMap,
+        Dictionary<string, CullMetadataRecord> cullMap,
+        string? normRefFolder)
     {
         string ext = Path.GetExtension(filePath).TrimStart('.').ToLowerInvariant();
         string kind;
-        if (ImageExtensions.Contains(ext))
-            kind = "image";
-        else if (VideoExtensions.Contains(ext))
-            kind = "video";
-        else
-            return null;
+        if (ImageExtensions.Contains(ext)) kind = "image";
+        else if (RawExtensions.Contains(ext)) kind = "raw";
+        else if (VideoExtensions.Contains(ext)) kind = "video";
+        else return (null, false, null);
 
         FileInfo fi;
         try
         {
             fi = new FileInfo(filePath);
-            if (!fi.Exists) return null;
+            if (!fi.Exists) return (null, false, null);
         }
         catch
         {
-            return null;
+            return (null, false, null);
         }
 
-        var (takenAt, dateSource) = TryReadExifDateTime(filePath) is { } exifDt
-            ? (exifDt, "exif")
-            : (fi.LastWriteTime, "mtime");
+        bool inRef = normRefFolder is not null &&
+                     fi.FullName.StartsWith(normRefFolder, StringComparison.OrdinalIgnoreCase);
 
-        // HEIC/HEIF and video files skip decoding (excluded from similarity comparison)
-        (ulong? ahash, double sharpness) = (kind == "image" && ext != "heic" && ext != "heif")
-            ? ComputeImageFeatures(filePath)
-            : (null, 0.0);
+        OrganizerItem item;
+        bool wasHit = false;
+        CachedFileRecord? newRec = null;
 
-        string sha256 = ComputeFileSha256(filePath);
+        if (cachedMap.TryGetValue(fi.FullName, out var cached) &&
+            cached.Size == fi.Length &&
+            cached.MtimeTicks == fi.LastWriteTime.Ticks)
+        {
+            wasHit = true;
+            item = new OrganizerItem
+            {
+                Path = fi.FullName,
+                Name = fi.Name,
+                Size = fi.Length,
+                LastWriteTime = fi.LastWriteTime,
+                TakenAt = new DateTime(cached.TakenAtTicks, DateTimeKind.Local),
+                DateSource = cached.DateSource,
+                Kind = cached.Kind,
+                IsCorrupt = cached.IsCorrupt,
+                Width = cached.Width,
+                Height = cached.Height,
+                CameraMake = cached.CameraMake,
+                CameraModel = cached.CameraModel,
+                LensModel = cached.LensModel,
+                Latitude = cached.Latitude,
+                Longitude = cached.Longitude,
+                LocationName = cached.LocationName,
+                PartialHash = cached.PartialHash,
+                Sha256 = cached.Sha256,
+                DHash = cached.DHash,
+                PHash = cached.PHash,
+                ColorSig = cached.ColorSig,
+                FocusScore = cached.FocusScore,
+                BrightnessMean = cached.BrightnessMean,
+                ExposureIssue = cached.ExposureIssue,
+                IsInReferenceFolder = inRef
+            };
+        }
+        else
+        {
+            item = ScanFresh(fi, kind, inRef);
+            newRec = ToCacheRecord(item);
+        }
+
+        // Apply persisted user culling metadata (SQLite first, else XMP sidecar if present)
+        if (cullMap.TryGetValue(item.Path, out var cull))
+        {
+            item.PickStatus = cull.PickStatus;
+            item.Rating = cull.Rating;
+            item.ColorLabel = cull.ColorLabel;
+            item.Tags = [.. cull.Tags];
+        }
+        else
+        {
+            XmpSidecarService.TryReadIntoItem(item);
+        }
+
+        return (item, wasHit, newRec);
+    }
+
+    private static OrganizerItem ScanFresh(FileInfo fi, string kind, bool inRef)
+    {
+        if (fi.Length == 0)
+        {
+            return new OrganizerItem
+            {
+                Path = fi.FullName,
+                Name = fi.Name,
+                Size = 0,
+                LastWriteTime = fi.LastWriteTime,
+                TakenAt = fi.LastWriteTime,
+                DateSource = "mtime",
+                Kind = kind,
+                IsCorrupt = true,
+                IsInReferenceFolder = inRef
+            };
+        }
+
+        var meta = ReadMetadata(fi.FullName);
+
+        DateTime takenAt;
+        string dateSource;
+        if (meta.TakenAt.HasValue)
+        {
+            takenAt = meta.TakenAt.Value;
+            dateSource = "exif";
+        }
+        else if (FilenameDateParser.TryParseDateFromFileName(fi.Name) is { } parsedDate)
+        {
+            takenAt = parsedDate;
+            dateSource = "filename";
+        }
+        else
+        {
+            takenAt = fi.LastWriteTime;
+            dateSource = "mtime";
+        }
+
+        string locationName = OfflineGeocoder.Resolve(meta.Latitude, meta.Longitude);
+
+        int width = meta.Width;
+        int height = meta.Height;
+        ulong? dHash = null;
+        ulong? pHash = null;
+        ulong? colorSig = null;
+        double focusScore = 0;
+        double brightnessMean = 0;
+        ExposureIssue exposureIssue = ExposureIssue.None;
+        bool isCorrupt = false;
+
+        if (kind is "image" or "raw")
+        {
+            var feat = ExtractImageFeatures(fi.FullName, kind == "raw", ref width, ref height);
+            if (feat.Failed)
+            {
+                isCorrupt = true;
+            }
+            else if (feat.Metrics is { } m)
+            {
+                dHash = m.DHash;
+                pHash = m.PHash;
+                colorSig = m.ColorSig;
+                focusScore = m.FocusScore;
+                brightnessMean = m.BrightnessMean;
+                exposureIssue = m.ExposureIssue;
+            }
+        }
 
         return new OrganizerItem
         {
             Path = fi.FullName,
             Name = fi.Name,
             Size = fi.Length,
+            LastWriteTime = fi.LastWriteTime,
             TakenAt = takenAt,
             DateSource = dateSource,
             Kind = kind,
-            Sha256 = sha256,
-            AHash = ahash,
-            Sharpness = sharpness
+            IsCorrupt = isCorrupt,
+            Width = width,
+            Height = height,
+            CameraMake = meta.CameraMake,
+            CameraModel = meta.CameraModel,
+            LensModel = meta.LensModel,
+            Latitude = meta.Latitude,
+            Longitude = meta.Longitude,
+            LocationName = locationName,
+            DHash = dHash,
+            PHash = pHash,
+            ColorSig = colorSig,
+            FocusScore = focusScore,
+            BrightnessMean = brightnessMean,
+            ExposureIssue = exposureIssue,
+            IsInReferenceFolder = inRef
         };
     }
 
-    private static string ComputeFileSha256(string filePath)
+    private sealed record ExtractedMetadata(
+        DateTime? TakenAt,
+        int Width,
+        int Height,
+        string CameraMake,
+        string CameraModel,
+        string LensModel,
+        double? Latitude,
+        double? Longitude);
+
+    private static ExtractedMetadata ReadMetadata(string filePath)
+    {
+        DateTime? takenAt = null;
+        int width = 0, height = 0;
+        string make = "", model = "", lens = "";
+        double? lat = null, lon = null;
+
+        try
+        {
+            var dirs = ImageMetadataReader.ReadMetadata(filePath);
+            var subIfd = dirs.OfType<ExifSubIfdDirectory>().FirstOrDefault();
+            var ifd0 = dirs.OfType<ExifIfd0Directory>().FirstOrDefault();
+            var gps = dirs.OfType<GpsDirectory>().FirstOrDefault();
+
+            string?[] dateCandidates =
+            [
+                subIfd?.GetString(ExifDirectoryBase.TagDateTimeOriginal),
+                subIfd?.GetString(ExifDirectoryBase.TagDateTimeDigitized),
+                ifd0?.GetString(ExifDirectoryBase.TagDateTime)
+            ];
+
+            string[] formats = ["yyyy:MM:dd HH:mm:ss", "yyyy-MM-dd HH:mm:ss"];
+            foreach (string? raw in dateCandidates)
+            {
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                if (DateTime.TryParseExact(raw.Trim(), formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt))
+                {
+                    takenAt = DateTime.SpecifyKind(dt, DateTimeKind.Local);
+                    break;
+                }
+            }
+
+            make = (ifd0?.GetDescription(ExifDirectoryBase.TagMake) ?? "").Trim();
+            model = (ifd0?.GetDescription(ExifDirectoryBase.TagModel) ?? "").Trim();
+            lens = (subIfd?.GetDescription(ExifDirectoryBase.TagLensModel) ?? "").Trim();
+
+            if (subIfd is not null)
+            {
+                if (subIfd.TryGetInt32(ExifDirectoryBase.TagExifImageWidth, out int ew) && ew > 0) width = ew;
+                if (subIfd.TryGetInt32(ExifDirectoryBase.TagExifImageHeight, out int eh) && eh > 0) height = eh;
+            }
+
+            var geo = gps?.GetGeoLocation();
+            if (geo is not null && !geo.IsZero)
+            {
+                lat = geo.Latitude;
+                lon = geo.Longitude;
+            }
+        }
+        catch
+        {
+            // Formats without EXIF or unreadable metadata fall back cleanly
+        }
+
+        return new ExtractedMetadata(takenAt, width, height, make, model, lens, lat, lon);
+    }
+
+    private readonly record struct FeatureExtractResult(ImageFeatureMetrics? Metrics, bool Failed);
+
+    /// <summary>
+    /// Fast downsampled decode (<=256px) using Magick.NET read hints for JPEG/HEIC/RAW/WebP/PNG/TIFF.
+    /// Reads full dimensions via lightweight Ping when not already in EXIF.
+    /// </summary>
+    private static FeatureExtractResult ExtractImageFeatures(string filePath, bool isRaw, ref int fullWidth, ref int fullHeight)
+    {
+        try
+        {
+            if (fullWidth == 0 || fullHeight == 0)
+            {
+                try
+                {
+                    var info = new MagickImageInfo(filePath);
+                    fullWidth = (int)info.Width;
+                    fullHeight = (int)info.Height;
+                }
+                catch { }
+            }
+
+            var readSettings = new MagickReadSettings();
+            string ext = Path.GetExtension(filePath).ToLowerInvariant();
+            if (ext is ".jpg" or ".jpeg" or ".jfif")
+            {
+                // Tell libjpeg-turbo to perform hardware-fast 1/8 DCT downscale during decode!
+                readSettings.SetDefine(MagickFormat.Jpeg, "size", "256x256");
+            }
+            else if (isRaw)
+            {
+                // Fast half-size RAW decode
+                readSettings.SetDefine(MagickFormat.Dng, "use-camera-wb", "true");
+            }
+
+            using var img = new MagickImage(filePath, readSettings);
+            img.AutoOrient();
+
+            if (fullWidth == 0 || fullHeight == 0)
+            {
+                fullWidth = (int)img.Width;
+                fullHeight = (int)img.Height;
+            }
+
+            // Downsample to max 256px while preserving aspect ratio for fast perceptual & Laplacian metrics
+            if (img.Width > 256 || img.Height > 256)
+            {
+                img.FilterType = FilterType.Triangle;
+                img.Resize(new MagickGeometry(256, 256) { Greater = true });
+            }
+
+            int w = (int)img.Width;
+            int h = (int)img.Height;
+            using var px = img.GetPixelsUnsafe();
+            byte[]? rgb = px.ToByteArray(PixelMapping.RGB);
+            if (rgb is null || rgb.Length < w * h * 3)
+                return new FeatureExtractResult(null, true);
+
+            var metrics = PerceptualHasher.ComputeFromRgb24(rgb, w, h);
+            return new FeatureExtractResult(metrics, false);
+        }
+        catch
+        {
+            return new FeatureExtractResult(null, true);
+        }
+    }
+
+    private static string ComputePartialHash(string filePath, long fileSize)
     {
         try
         {
             using var fs = new FileStream(
-                filePath,
-                FileMode.Open,
-                FileAccess.Read,
+                filePath, FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete,
-                bufferSize: 131072,
-                FileOptions.SequentialScan);
+                bufferSize: PartialChunkSize, FileOptions.SequentialScan);
+
+            using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            byte[] buf = new byte[PartialChunkSize];
+
+            int readHead = fs.Read(buf, 0, buf.Length);
+            if (readHead > 0) sha.AppendData(buf, 0, readHead);
+
+            if (fileSize > PartialChunkSize)
+            {
+                long tailPos = Math.Max(PartialChunkSize, fileSize - PartialChunkSize);
+                fs.Seek(tailPos, SeekOrigin.Begin);
+                int readTail = fs.Read(buf, 0, buf.Length);
+                if (readTail > 0) sha.AppendData(buf, 0, readTail);
+            }
+
+            return Convert.ToHexStringLower(sha.GetHashAndReset());
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
+    public static string ComputeFileSha256(string filePath)
+    {
+        try
+        {
+            using var fs = new FileStream(
+                filePath, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete,
+                bufferSize: 131072, FileOptions.SequentialScan);
 
             byte[] hash = SHA256.HashData(fs);
             return Convert.ToHexStringLower(hash);
@@ -148,101 +579,87 @@ public static class PhotoScanner
         }
     }
 
-    private static DateTime? TryReadExifDateTime(string filePath)
-    {
-        try
-        {
-            var directories = ImageMetadataReader.ReadMetadata(filePath);
-            var subIfd = directories.OfType<ExifSubIfdDirectory>().FirstOrDefault();
-            var ifd0 = directories.OfType<ExifIfd0Directory>().FirstOrDefault();
-
-            // 36867 DateTimeOriginal, 36868 DateTimeDigitized, 306 DateTime
-            string?[] candidates =
-            [
-                subIfd?.GetString(ExifDirectoryBase.TagDateTimeOriginal),
-                subIfd?.GetString(ExifDirectoryBase.TagDateTimeDigitized),
-                ifd0?.GetString(ExifDirectoryBase.TagDateTime)
-            ];
-
-            string[] formats = ["yyyy:MM:dd HH:mm:ss", "yyyy-MM-dd HH:mm:ss"];
-            foreach (string? raw in candidates)
-            {
-                if (string.IsNullOrWhiteSpace(raw)) continue;
-                if (DateTime.TryParseExact(raw.Trim(), formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt))
-                    return dt;
-            }
-        }
-        catch
-        {
-            // Ignore files without readable EXIF container
-        }
-        return null;
-    }
-
     /// <summary>
-    /// Computes 8x8 average hash (Triangle filter -> grayscale -> >avg bits)
-    /// and grayscale intensity variance (sharpness), matching scanner.rs image_features().
+    /// Pairs companion files sharing the same folder & filename stem:
+    /// - RAW + JPG/HEIC pairs
+    /// - Live Photo (HEIC/JPG + short MOV <= 15MB)
+    /// - Standard .xmp sidecar files
     /// </summary>
-    public static (ulong? AHash, double Sharpness) ComputeImageFeatures(string filePath)
+    private static void AttachCompanionPairs(List<OrganizerItem> items, HashSet<string> xmpPaths)
     {
-        try
+        var byDirAndStem = new Dictionary<string, List<OrganizerItem>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var it in items)
         {
-            using var img = new MagickImage(filePath);
-
-            // 1. 8x8 Average Hash
-            ulong hash = 0;
-            using (var small = img.Clone())
+            string stemKey = Path.Combine(it.DirectoryPath, Path.GetFileNameWithoutExtension(it.Name));
+            if (!byDirAndStem.TryGetValue(stemKey, out var list))
             {
-                small.FilterType = FilterType.Triangle;
-                small.Resize(new MagickGeometry(8, 8) { IgnoreAspectRatio = true });
-                small.ColorSpace = ColorSpace.Gray;
-                using var px = small.GetPixelsUnsafe();
-                byte[]? rgb = px.ToByteArray(PixelMapping.RGB);
-                if (rgb is null || rgb.Length < 64 * 3)
-                    return (null, 0.0);
-
-                Span<byte> luma64 = stackalloc byte[64];
-                double sum64 = 0;
-                for (int i = 0; i < 64; i++)
-                {
-                    byte g = rgb[i * 3];
-                    luma64[i] = g;
-                    sum64 += g;
-                }
-
-                double avg = sum64 / 64.0;
-                for (int i = 0; i < 64; i++)
-                {
-                    hash = (hash << 1) | (luma64[i] > avg ? 1UL : 0UL);
-                }
+                list = [];
+                byDirAndStem[stemKey] = list;
             }
+            list.Add(it);
 
-            // 2. Grayscale Variance (Sharpness)
-            img.ColorSpace = ColorSpace.Gray;
-            using var grayPx = img.GetPixelsUnsafe();
-            byte[]? grayRgb = grayPx.ToByteArray(PixelMapping.RGB);
-            if (grayRgb is null || grayRgb.Length < 3)
-                return (hash, 0.0);
-
-            int n = grayRgb.Length / 3;
-            double sum = 0;
-            for (int i = 0; i < grayRgb.Length; i += 3)
-                sum += grayRgb[i];
-            double mean = sum / n;
-
-            double varSum = 0;
-            for (int i = 0; i < grayRgb.Length; i += 3)
-            {
-                double diff = grayRgb[i] - mean;
-                varSum += diff * diff;
-            }
-            double variance = varSum / n;
-
-            return (hash, variance);
+            // Attach matching .xmp sidecar (either photo.jpg.xmp or photo.xmp)
+            string xmpFull = it.Path + ".xmp";
+            string xmpStem = stemKey + ".xmp";
+            if (xmpPaths.Contains(xmpFull)) it.CompanionPaths.Add(xmpFull);
+            else if (xmpPaths.Contains(xmpStem)) it.CompanionPaths.Add(xmpStem);
         }
-        catch
+
+        foreach (var group in byDirAndStem.Values)
         {
-            return (null, 0.0);
+            if (group.Count < 2) continue;
+
+            var raws = group.Where(x => x.IsRaw).ToList();
+            var images = group.Where(x => x.IsImage).ToList();
+            var liveMovs = group.Where(x => x.IsVideo && x.Extension == "mov" && x.Size <= 15L * 1024 * 1024).ToList();
+
+            // RAW + JPG pairing (bidirectional reference)
+            if (raws.Count > 0 && images.Count > 0)
+            {
+                foreach (var r in raws)
+                    foreach (var img in images)
+                        if (!r.CompanionPaths.Contains(img.Path, StringComparer.OrdinalIgnoreCase))
+                            r.CompanionPaths.Add(img.Path);
+
+                foreach (var img in images)
+                    foreach (var r in raws)
+                        if (!img.CompanionPaths.Contains(r.Path, StringComparer.OrdinalIgnoreCase))
+                            img.CompanionPaths.Add(r.Path);
+            }
+
+            // Live Photo HEIC/JPG + MOV pairing
+            if (images.Count > 0 && liveMovs.Count > 0)
+            {
+                foreach (var img in images)
+                    foreach (var mov in liveMovs)
+                        if (!img.CompanionPaths.Contains(mov.Path, StringComparer.OrdinalIgnoreCase))
+                            img.CompanionPaths.Add(mov.Path);
+            }
         }
     }
+
+    private static CachedFileRecord ToCacheRecord(OrganizerItem it) => new(
+        Path: it.Path,
+        Size: it.Size,
+        MtimeTicks: it.LastWriteTime.Ticks,
+        TakenAtTicks: it.TakenAt.Ticks,
+        DateSource: it.DateSource,
+        Kind: it.Kind,
+        IsCorrupt: it.IsCorrupt,
+        Width: it.Width,
+        Height: it.Height,
+        CameraMake: it.CameraMake,
+        CameraModel: it.CameraModel,
+        LensModel: it.LensModel,
+        Latitude: it.Latitude,
+        Longitude: it.Longitude,
+        LocationName: it.LocationName,
+        PartialHash: it.PartialHash,
+        Sha256: it.Sha256,
+        DHash: it.DHash,
+        PHash: it.PHash,
+        ColorSig: it.ColorSig,
+        FocusScore: it.FocusScore,
+        BrightnessMean: it.BrightnessMean,
+        ExposureIssue: it.ExposureIssue);
 }

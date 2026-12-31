@@ -19,8 +19,10 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
 $GitHubAccount = "oddity1968"
 $GitHubRepo = "oddity1968/FlashView"
 $DistDir = Join-Path $ProjectDir "dist"
-$Dotnet = if (Test-Path "C:\Users\kgb\.dotnet\dotnet.exe") { "C:\Users\kgb\.dotnet\dotnet.exe" } else { "dotnet" }
-$GhExe = "C:\Program Files\GitHub CLI\gh.exe"
+$dotnetCmd = Get-Command dotnet -ErrorAction SilentlyContinue
+$Dotnet = if ($dotnetCmd) { $dotnetCmd.Source } else { "dotnet" }
+$ghCmd = Get-Command gh -ErrorAction SilentlyContinue
+$GhExe = if ($ghCmd) { $ghCmd.Source } elseif (Test-Path "C:\Program Files\GitHub CLI\gh.exe") { "C:\Program Files\GitHub CLI\gh.exe" } else { "gh" }
 
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem

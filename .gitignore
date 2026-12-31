@@ -1,6 +1,16 @@
 bin/
 obj/
 dist/
+TestResults/
 .vs/
 *.user
 *.suo
+*.db
+*.db-wal
+*.db-shm
+.DS_Store
+Thumbs.db
+
+# PC-local agent rules (keep portable rules in AGENTS.md)
+GEMINI.md
+GEMINI.local.md

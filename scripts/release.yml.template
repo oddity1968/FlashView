@@ -1,0 +1,173 @@
+name: Build, Smoke-Test and Release FlashView (Windows, macOS, Linux)
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Existing or new release tag to update (e.g. v1.3.0). Leave empty to only build & verify.'
+        required: false
+        default: 'v1.3.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+          - os: macos-latest
+            rid: osx-arm64
+          - os: macos-latest
+            rid: osx-x64
+          - os: ubuntu-latest
+            rid: linux-x64
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Run automated tests
+        if: matrix.rid != 'osx-x64'
+        run: dotnet test tests/FlashView.Tests/FlashView.Tests.csproj -c Release -v minimal
+
+      - name: Resolve version
+        id: ver
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "push" -and "${{ github.ref_name }}".StartsWith("v")) {
+            $tag = "${{ github.ref_name }}"
+          } elseif (-not [string]::IsNullOrWhiteSpace("${{ github.event.inputs.release_tag }}")) {
+            $tag = "${{ github.event.inputs.release_tag }}"
+          } else {
+            [xml]$xml = Get-Content FlashView.csproj
+            $vProj = ($xml.Project.PropertyGroup.Version | Select-Object -First 1)
+            $tag = "v$vProj"
+          }
+          $v = $tag.TrimStart('v', 'V')
+          echo "tag=$tag" >> $env:GITHUB_OUTPUT
+          echo "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Publish ${{ matrix.rid }} (Self-Contained Single-File)
+        shell: pwsh
+        run: |
+          $out = "dist/FlashView-v${{ steps.ver.outputs.version }}-${{ matrix.rid }}"
+          dotnet publish FlashView.csproj -c Release -r ${{ matrix.rid }} --self-contained true `
+            -p:Version=${{ steps.ver.outputs.version }} `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
+            -p:DebugType=none `
+            -o $out
+
+      - name: Sign & Smoke-Test on macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          OUT="dist/FlashView-v${{ steps.ver.outputs.version }}-${{ matrix.rid }}"
+          BIN="$OUT/FlashView"
+          chmod +x "$BIN"
+          codesign --force --deep --sign - "$BIN"
+          codesign --verify --verbose "$BIN"
+          file "$BIN"
+          if [ "${{ matrix.rid }}" = "osx-arm64" ]; then
+            "$BIN" &
+            PID=$!
+            sleep 3
+            if ! kill -0 $PID 2>/dev/null; then
+              wait $PID
+              echo "ERROR: FlashView exited prematurely on macOS!"
+              exit 1
+            fi
+            kill $PID 2>/dev/null || true
+            echo "PASS: FlashView launched and stayed alive on macOS arm64!"
+          fi
+          (cd "$OUT" && zip -y -r "../FlashView-v${{ steps.ver.outputs.version }}-${{ matrix.rid }}.zip" .)
+
+      - name: Smoke-Test & Package on Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          OUT="dist/FlashView-v${{ steps.ver.outputs.version }}-${{ matrix.rid }}"
+          BIN="$OUT/FlashView"
+          chmod +x "$BIN"
+          file "$BIN"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libfontconfig1 libice6 libsm6 libx11-6
+          xvfb-run -a "$BIN" &
+          PID=$!
+          sleep 3
+          if ! kill -0 $PID 2>/dev/null; then
+            wait $PID
+            echo "ERROR: FlashView exited prematurely on Linux!"
+            exit 1
+          fi
+          kill $PID 2>/dev/null || true
+          pkill -f "$BIN" 2>/dev/null || true
+          echo "PASS: FlashView launched and stayed alive on Linux x64 (xvfb)!"
+          (cd "$OUT" && zip -y -r "../FlashView-v${{ steps.ver.outputs.version }}-${{ matrix.rid }}.zip" .)
+
+      - name: Smoke-Test & Package on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $out = "dist/FlashView-v${{ steps.ver.outputs.version }}-${{ matrix.rid }}"
+          $bin = "$out/FlashView.exe"
+          $p = Start-Process -FilePath $bin -PassThru
+          Start-Sleep -Seconds 3
+          if ($p.HasExited) {
+            throw "ERROR: FlashView.exe exited prematurely on Windows with code $($p.ExitCode)"
+          }
+          Stop-Process -Id $p.Id -Force
+          Write-Host "PASS: FlashView.exe launched and stayed alive on Windows x64!"
+          Compress-Archive -Path "$out/*" -DestinationPath "$out.zip" -Force
+          Copy-Item $bin "dist/FlashView.exe" -Force
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FlashView-${{ matrix.rid }}
+          path: |
+            dist/*.zip
+            dist/FlashView.exe
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || github.event.inputs.release_tag != ''
+    steps:
+      - name: Download all OS builds
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: List verified artifacts
+        run: ls -lh artifacts/
+
+      - name: Upload verified binaries to existing or new GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ github.event.inputs.release_tag }}"
+          if [ -z "$TAG" ]; then
+            TAG="${{ github.ref_name }}"
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" artifacts/* --clobber
+          else
+            gh release create "$TAG" artifacts/* --title "FlashView $TAG" --generate-notes --latest
+          fi

@@ -1,0 +1,273 @@
+using FlashView.Organizer;
+using ImageMagick;
+using ImageMagick.Drawing;
+using Xunit;
+
+namespace FlashView.Tests;
+
+public sealed class OrganizerCoreTests
+{
+    [Theory]
+    [InlineData("KakaoTalk_20250312_143022123.jpg", 2025, 3, 12, 14, 30, 22)]
+    [InlineData("IMG_20260815_093000.jpg", 2026, 8, 15, 9, 30, 0)]
+    [InlineData("Screenshot_2026-08-15.png", 2026, 8, 15, 12, 0, 0)]
+    public void FilenameDateParser_ExtractsKnownFormats(
+        string fileName, int y, int mo, int d, int h, int mi, int s)
+    {
+        var parsed = FilenameDateParser.TryParseDateFromFileName(fileName);
+        Assert.Equal(new DateTime(y, mo, d, h, mi, s), parsed);
+    }
+
+    [Theory]
+    [InlineData(37.5665, 126.9780, "대한민국 · 서울")]
+    [InlineData(33.4996, 126.5312, "대한민국 · 제주")]
+    [InlineData(35.6762, 139.6503, "일본 · 도쿄")]
+    [InlineData(48.8566, 2.3522, "프랑스 · 파리")]
+    public void OfflineGeocoder_ResolvesMajorCities(double lat, double lon, string expected)
+    {
+        Assert.Equal(expected, OfflineGeocoder.Resolve(lat, lon));
+    }
+
+    [Fact]
+    public async Task Scanner_Classifier_Xmp_And_BatchOrganize_FullRoundTrip()
+    {
+        string workDir = Path.Combine(Path.GetTempPath(), "FlashView_Test_" + Guid.NewGuid().ToString("N")[..8]);
+        string srcDir = Path.Combine(workDir, "src");
+        string refDir = Path.Combine(srcDir, "master");
+        string destDir = Path.Combine(workDir, "organized");
+        string dbPath = Path.Combine(workDir, "cache.db");
+        Directory.CreateDirectory(srcDir);
+        Directory.CreateDirectory(refDir);
+
+        try
+        {
+            string sharpPath = Path.Combine(refDir, "IMG_20250701_100000.jpg");
+            string exactDupPath = Path.Combine(srcDir, "IMG_20250701_100000_copy.jpg");
+            string blurryPath = Path.Combine(srcDir, "IMG_20250701_100002_blur.jpg");
+            string resizedPath = Path.Combine(srcDir, "KakaoTalk_20250705_120000111.jpg");
+            string otherScenePath = Path.Combine(srcDir, "Sunset_20250820_183000.jpg");
+            string corruptPath = Path.Combine(srcDir, "broken_zero.jpg");
+
+            using (var img = new MagickImage(new MagickColor("#2563EB"), 640, 480))
+            {
+                img.Draw(new Drawables()
+                    .FillColor(new MagickColor("#F59E0B"))
+                    .Rectangle(60, 220, 260, 440)
+                    .FillColor(new MagickColor("#FFFFFF"))
+                    .Rectangle(90, 250, 140, 300)
+                    .Rectangle(170, 250, 220, 300)
+                    .FillColor(new MagickColor("#10B981"))
+                    .Rectangle(320, 160, 580, 440)
+                    .StrokeColor(new MagickColor("#111827"))
+                    .StrokeWidth(3)
+                    .Line(320, 220, 580, 220)
+                    .Line(320, 280, 580, 280)
+                    .Line(320, 340, 580, 340));
+                img.Quality = 92;
+                img.Write(sharpPath);
+
+                File.Copy(sharpPath, exactDupPath);
+
+                using (var blur = img.Clone())
+                {
+                    blur.GaussianBlur(0, 6.0);
+                    blur.Write(blurryPath);
+                }
+
+                using (var small = img.Clone())
+                {
+                    small.Resize(320, 240);
+                    small.Quality = 75;
+                    small.Write(resizedPath);
+                }
+            }
+
+            using (var other = new MagickImage(new MagickColor("#180808"), 640, 480))
+            {
+                other.Draw(new Drawables().FillColor(new MagickColor("#DC2626")).Circle(320, 240, 320, 340));
+                other.Write(otherScenePath);
+            }
+
+            File.WriteAllBytes(corruptPath, []);
+
+            // 1. Incremental Scan & SQLite Cache
+            using var db = new OrganizerCacheDb(dbPath);
+            var (items1, sum1) = await PhotoScanner.ScanAsync(srcDir, db, referenceFolder: refDir);
+            Assert.Equal(6, items1.Count);
+            Assert.Equal(0, sum1.CacheHits);
+
+            var (items2, sum2) = await PhotoScanner.ScanAsync(srcDir, db, referenceFolder: refDir);
+            Assert.Equal(6, items2.Count);
+            Assert.Equal(6, sum2.CacheHits);
+
+            var sharpItem = items2.First(i => i.Path == sharpPath);
+            var blurItem = items2.First(i => i.Path == blurryPath);
+            var resizedItem = items2.First(i => i.Path == resizedPath);
+            var corruptItem = items2.First(i => i.Path == corruptPath);
+
+            Assert.True(sharpItem.FocusScore > blurItem.FocusScore * 2.0);
+            Assert.True(sharpItem.IsInReferenceFolder);
+            Assert.Equal("filename", resizedItem.DateSource);
+            Assert.True(corruptItem.IsCorrupt);
+
+            // 2. Classification + Cross-date similarity + Hero swap
+            var cls = PhotoClassifier.Classify(items2, new ClassificationOptions
+            {
+                SimilarityThreshold = 10,
+                CrossDateSimilarity = true
+            });
+            Assert.Single(cls.ExactClusters);
+            Assert.Equal(sharpPath, cls.ExactClusters[0].Representative.Path);
+
+            var simCluster = cls.AllClusters.First(c => c.Items.Any(i => i.Path == resizedPath));
+            Assert.Equal(sharpPath, simCluster.Representative.Path);
+
+            PhotoClassifier.SwapRepresentative(simCluster, resizedItem);
+            Assert.Equal(resizedPath, simCluster.Representative.Path);
+            Assert.True(resizedItem.IsClusterRepresentative);
+            Assert.False(resizedItem.IsChecked);
+            PhotoClassifier.SwapRepresentative(simCluster, sharpItem);
+
+            // 3. XMP Sidecar round-trip
+            sharpItem.PickStatus = PickStatus.Pick;
+            sharpItem.Rating = 5;
+            sharpItem.ColorLabel = ColorLabel.Green;
+            sharpItem.Tags = ["제주", "건축"];
+            string xmpPath = XmpSidecarService.WriteSidecar(sharpItem);
+            Assert.True(File.Exists(xmpPath));
+
+            var reloaded = new OrganizerItem
+            {
+                Path = sharpPath,
+                Name = Path.GetFileName(sharpPath),
+                Size = sharpItem.Size,
+                TakenAt = sharpItem.TakenAt,
+                DateSource = "exif",
+                Kind = "image"
+            };
+            Assert.True(XmpSidecarService.TryReadIntoItem(reloaded));
+            Assert.Equal(5, reloaded.Rating);
+            Assert.Equal(ColorLabel.Green, reloaded.ColorLabel);
+            Assert.Equal(PickStatus.Pick, reloaded.PickStatus);
+            Assert.Contains("제주", reloaded.Tags);
+
+            // 4. Dry-Run -> Move Execute (+ XMP Companion) -> Full Undo Rollback
+            var orgItems = items2.Where(i => !i.IsCorrupt).ToList();
+            var plan = BatchOrganizeEngine.BuildDryRunPlan(orgItems, new OrganizePlanOptions
+            {
+                DestinationRoot = destDir,
+                Mode = OrganizeMode.Move,
+                FolderTemplate = "{YYYY}/{YYYY-MM}",
+                FilenameTemplate = "{YYYY}-{MM}-{DD}_{Seq3}",
+                IncludeCompanions = true
+            });
+
+            Assert.Equal(5, plan.Count);
+            Assert.Contains(plan, p => p.CompanionMappings.Count == 1);
+            Assert.True(File.Exists(sharpPath));
+
+            var execRes = await BatchOrganizeEngine.ExecutePlanAsync(plan, db, "UnitTest Move");
+            Assert.Equal(5, execRes.Succeeded);
+            Assert.Equal(0, execRes.Failed);
+            Assert.NotNull(execRes.Batch);
+            Assert.False(File.Exists(sharpPath));
+            Assert.True(File.Exists(sharpItem.Path));
+            Assert.True(File.Exists(Path.ChangeExtension(sharpItem.Path, ".xmp")));
+
+            var (restored, undoFailed, _) = await BatchOrganizeEngine.UndoBatchAsync(execRes.Batch!, db, orgItems);
+            Assert.Equal(0, undoFailed);
+            Assert.True(restored >= 6);
+            Assert.True(File.Exists(sharpPath));
+            Assert.True(File.Exists(xmpPath));
+        }
+        finally
+        {
+            try { Directory.Delete(workDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void LocalAiCache_HeroBlinkPenalty_SmartViews_And_Query_WorkEndToEnd()
+    {
+        string workDir = Path.Combine(Path.GetTempPath(), "FlashView_AiTest_" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(workDir);
+        string dbPath = Path.Combine(workDir, "ai-cache.db");
+
+        try
+        {
+            // 1. Graceful fallback when optional ONNX runtime is not installed in empty folder
+            OnnxRuntimeLoader.SetCustomModulesRoot(Path.Combine(workDir, "empty-modules"));
+            Assert.False(AiModuleManager.IsLocalAiReady);
+            Assert.Null(LocalAiAnalyzer.TryCreate(AiModuleManager.ModelsDir));
+
+            // 2. SQLite ai_cache persistence & move path tracking
+            using var db = new OrganizerCacheDb(dbPath);
+            string pOpen = Path.Combine(workDir, "IMG_001_open.jpg");
+            string pBlink = Path.Combine(workDir, "IMG_002_blink.jpg");
+            string pDog = Path.Combine(workDir, "IMG_003_dog.jpg");
+
+            db.UpsertAiCacheBatch(
+            [
+                new CachedAiRecord(pOpen, 1000, 12345L, 3, FaceCount: 1, HasBlinkSuspect: false, FaceFocusScore: 420.0, AiTags: ["인물", "독사진"]),
+                new CachedAiRecord(pBlink, 1200, 12345L, 3, FaceCount: 1, HasBlinkSuspect: true, FaceFocusScore: 390.0, AiTags: ["인물", "독사진", "눈감김의심"]),
+                new CachedAiRecord(pDog, 1500, 12345L, 3, FaceCount: 0, HasBlinkSuspect: false, FaceFocusScore: 0, AiTags: ["강아지"])
+            ]);
+
+            var loadedAi = db.LoadAllAiCacheUnderFolder(workDir);
+            Assert.Equal(3, loadedAi.Count);
+            Assert.True(loadedAi[pBlink].HasBlinkSuspect);
+            Assert.Contains("강아지", loadedAi[pDog].AiTags);
+
+            string pDogMoved = Path.Combine(workDir, "2026", "IMG_003_dog.jpg");
+            db.UpdateMovedPaths([(pDog, pDogMoved)]);
+            var afterMove = db.LoadAllAiCacheUnderFolder(workDir);
+            Assert.True(afterMove.ContainsKey(pDogMoved));
+
+            // 3. Classifier AI Smart Views & Hero Score (Open eyes must beat blinked shot even if blinked file is larger)
+            var t0 = new DateTime(2026, 8, 20, 15, 0, 0);
+            var itemOpen = new OrganizerItem
+            {
+                Path = pOpen, Name = "IMG_001_open.jpg", Size = 1_000_000, TakenAt = t0,
+                DateSource = "exif", Kind = "image", Width = 1200, Height = 800,
+                DHash = 0x1122334455667788UL, PHash = 0xAABBCCDDEEFF0011UL, ColorSig = 0x1234567812345678UL,
+                FocusScore = 300, FaceCount = 1, HasBlinkSuspect = false, FaceFocusScore = 450,
+                AiTags = ["인물", "독사진"]
+            };
+            var itemBlink = new OrganizerItem
+            {
+                Path = pBlink, Name = "IMG_002_blink.jpg", Size = 1_400_000, TakenAt = t0.AddSeconds(1),
+                DateSource = "exif", Kind = "image", Width = 1200, Height = 800,
+                DHash = 0x1122334455667788UL, PHash = 0xAABBCCDDEEFF0011UL, ColorSig = 0x1234567812345678UL,
+                FocusScore = 310, FaceCount = 1, HasBlinkSuspect = true, FaceFocusScore = 400,
+                AiTags = ["인물", "독사진", "눈감김의심"]
+            };
+            var itemDog = new OrganizerItem
+            {
+                Path = pDogMoved, Name = "IMG_003_dog.jpg", Size = 1_500_000, TakenAt = t0.AddHours(2),
+                DateSource = "exif", Kind = "image", Width = 1200, Height = 800,
+                DHash = 0xFFFFFFFF00000000UL, PHash = 0x00000000FFFFFFFFUL, ColorSig = 0xF0F0F0F00F0F0F0FUL,
+                FocusScore = 500, AiTags = ["강아지"]
+            };
+
+            var items = new List<OrganizerItem> { itemBlink, itemOpen, itemDog };
+            var cls = PhotoClassifier.Classify(items);
+
+            Assert.Single(cls.BurstClusters);
+            Assert.Equal(pOpen, cls.BurstClusters[0].Representative.Path);
+            Assert.Contains(cls.NavNodes, n => n.Key == "ai:faces" && n.Count == 2);
+            Assert.Contains(cls.NavNodes, n => n.Key == "ai:blink" && n.Count == 1);
+            Assert.Contains(cls.NavNodes, n => n.Key == "aitag:강아지" && n.Count == 1);
+
+            // 4. Unified Smart Query search across AI attributes
+            Assert.True(AiModuleManager.MatchesSmartQuery(itemOpen, "인물 독사진"));
+            Assert.True(AiModuleManager.MatchesSmartQuery(itemBlink, "눈감김"));
+            Assert.False(AiModuleManager.MatchesSmartQuery(itemOpen, "눈감김"));
+            Assert.True(AiModuleManager.MatchesSmartQuery(itemDog, "강아지"));
+        }
+        finally
+        {
+            OnnxRuntimeLoader.SetCustomModulesRoot(null);
+            try { Directory.Delete(workDir, recursive: true); } catch { }
+        }
+    }
+}
