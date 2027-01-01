@@ -10,32 +10,29 @@
         Foreground="{DynamicResource TextPrimary}"
         DragDrop.AllowDrop="True">
 
-    <Grid RowDefinitions="Auto,Auto,*,Auto">
-        <!-- 1. TOP WORKSPACE HEADER BAR -->
+    <Grid RowDefinitions="Auto,Auto,Auto,*,Auto">
+        <!-- 1. TOP NAVIGATION HEADER BAR -->
         <Border Grid.Row="0" Background="{DynamicResource BgPanel}"
                 BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1"
-                Padding="14,10">
+                Padding="16,9">
             <Grid ColumnDefinitions="Auto,*,Auto">
-                <!-- Left: Title + Scan + Current Viewer Folder Quick Scan + Reference Folder -->
-                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-                    <TextBlock Text="🗂 사진 정리" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                    <Button x:Name="BtnScanFolder" Classes="primaryBtn" Content="📁 폴더 스캔" Padding="12,6" FontSize="12.5" Click="BtnScanFolder_Click"/>
-                    <Button x:Name="BtnScanViewerFolder" Classes="secondaryBtn" Content="📂 현재 뷰어 폴더" Padding="10,6" FontSize="12"
-                            IsVisible="False" Click="BtnScanViewerFolder_Click"/>
-                    <Button x:Name="BtnCancelScan" Classes="secondaryBtn" Content="중지" Padding="10,6" FontSize="12" IsVisible="False" Click="BtnCancelScan_Click"/>
-                    <ToggleButton x:Name="BtnFastScan" Classes="secondaryBtn" Content="⚡ 빠른 정리" Padding="10,6" FontSize="12"
-                                  ToolTip.Tip="켜면 중복 비교·AI 분석을 건너뛰고 EXIF 날짜·장소·형식만 1~2초 만에 읽어 폴더·이름 정리를 바로 실행합니다."/>
-                    <Button x:Name="BtnRefFolder" Classes="secondaryBtn" Content="🔒 기준 폴더" Padding="10,6" FontSize="12"
-                            ToolTip.Tip="마스터 보관 폴더를 지정하면 중복/유사 정리 시 해당 폴더 파일이 자동으로 보호됩니다."
-                            Click="BtnRefFolder_Click"/>
-                    <Button x:Name="BtnClearRefFolder" Classes="iconBtn" Content="✕" Padding="6,4" FontSize="11"
-                            ToolTip.Tip="기준 폴더 해제" IsVisible="False" Click="BtnClearRefFolder_Click"/>
+                <!-- Left: App Brand + Scan Stats Pill -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <Image Source="avares://FlashView/Assets/flashview.png" Width="22" Height="22"
+                           VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+                    <TextBlock Text="스마트 사진 정리" FontSize="15.5" FontWeight="Bold" VerticalAlignment="Center"/>
+                    <Border Background="{DynamicResource BgCanvas}" BorderBrush="{DynamicResource BorderSubtle}"
+                            BorderThickness="1" CornerRadius="12" Padding="10,3" VerticalAlignment="Center">
+                        <TextBlock x:Name="TxtScanStats" Text="대기 중" FontSize="11.5"
+                                   Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"
+                                   MaxWidth="220" TextTrimming="CharacterEllipsis"/>
+                    </Border>
                 </StackPanel>
 
                 <!-- Center: 4 Workflow Mode Tabs -->
                 <Border Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center"
                         Background="{DynamicResource BgCanvas}" BorderBrush="{DynamicResource BorderSubtle}"
-                        BorderThickness="1" CornerRadius="8" Padding="3">
+                        BorderThickness="1" CornerRadius="10" Padding="3" Margin="12,0">
                     <StackPanel Orientation="Horizontal" Spacing="3">
                         <RadioButton x:Name="TabExplore" GroupName="OrgMode" Theme="{StaticResource SegTabTheme}"
                                      Content="📚 탐색 · 필터" Padding="14,6" IsChecked="True" Click="TabExplore_Click"/>
@@ -48,25 +45,49 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Right: One-Click Local AI Analyze + Add-on Modules Button -->
+                <!-- Right: Utilities -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                    <TextBlock x:Name="TxtScanStats" Text="폴더를 스캔하거나 드래그하세요" FontSize="11.5"
-                               Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"
-                               MaxWidth="210" TextTrimming="CharacterEllipsis"/>
-                    <Button x:Name="BtnRunAi" Classes="secondaryBtn" Content="🧠 AI 분석" Padding="10,6" FontSize="12"
-                            ToolTip.Tip="설치된 로컬 AI 모델(YuNet 인물·눈감김 / MobileNet 장면 태깅)로 현재 폴더를 분석합니다."
-                            Click="BtnRunAi_Click"/>
-                    <Button x:Name="BtnModules" Classes="secondaryBtn" Content="🧩 AI · 확장" Padding="10,6" FontSize="12"
+                    <Button x:Name="BtnModules" Classes="secondaryBtn" Content="🧩 AI · 확장" Padding="11,6" FontSize="12"
                             Click="BtnModules_Click"/>
-                    <Button x:Name="BtnHelp" Classes="secondaryBtn" Content="❓ 도움말" Padding="10,6" FontSize="12"
+                    <Button x:Name="BtnHelp" Classes="secondaryBtn" Content="❓ 도움말" Padding="11,6" FontSize="12"
                             ToolTip.Tip="스마트 사진 정리 기능 및 워크플로우 설명서 (F1)"
                             Click="BtnHelp_Click"/>
                 </StackPanel>
             </Grid>
         </Border>
 
+        <!-- 1.5 ACTION SUB-BAR (Scan, Fast Mode, Reference Folder, AI) -->
+        <Border Grid.Row="1" Background="{DynamicResource BgCanvas}"
+                BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1"
+                Padding="16,7">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                    <Button x:Name="BtnScanFolder" Classes="primaryBtn" Content="📂 폴더 선택" Padding="13,6" FontSize="12.5" Click="BtnScanFolder_Click"/>
+                    <Button x:Name="BtnScanViewerFolder" Classes="secondaryBtn" Content="🖼 현재 뷰어 폴더" Padding="10,6" FontSize="12"
+                            IsVisible="False" Click="BtnScanViewerFolder_Click"/>
+                    <Button x:Name="BtnCancelScan" Classes="secondaryBtn" Content="중지" Padding="10,6" FontSize="12" IsVisible="False" Click="BtnCancelScan_Click"/>
+                    <Border Width="1" Height="18" Background="{DynamicResource BorderSubtle}" Margin="2,0"/>
+                    <ToggleButton x:Name="BtnFastScan" Classes="secondaryBtn" Content="⚡ 빠른 정리 모드" Padding="10,6" FontSize="12"
+                                  ToolTip.Tip="켜면 중복 비교·AI 분석을 건너뛰고 EXIF 날짜·장소·형식만 1~2초 만에 읽어 폴더·이름 정리를 바로 실행합니다."/>
+                    <Button x:Name="BtnRefFolder" Classes="secondaryBtn" Content="🔒 기준 폴더" Padding="10,6" FontSize="12"
+                            ToolTip.Tip="마스터 보관 폴더를 지정하면 중복/유사 정리 시 해당 폴더 파일이 자동으로 보호됩니다."
+                            Click="BtnRefFolder_Click"/>
+                    <Button x:Name="BtnClearRefFolder" Classes="iconBtn" Content="✕" Padding="6,4" FontSize="11"
+                            ToolTip.Tip="기준 폴더 해제" IsVisible="False" Click="BtnClearRefFolder_Click"/>
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <TextBlock Text="드래그 앤 드롭 또는 Ctrl+클릭으로 복수 폴더 선택" FontSize="11.5"
+                               Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                    <Button x:Name="BtnRunAi" Classes="secondaryBtn" Content="🧠 AI 분석" Padding="11,6" FontSize="12"
+                            ToolTip.Tip="설치된 로컬 AI 모델(YuNet 인물·눈감김 / MobileNet 장면 태깅)로 현재 폴더를 분석합니다."
+                            Click="BtnRunAi_Click"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
         <!-- 2. SLIM SCAN PROGRESS STRIP (Theme-aware) -->
-        <Border x:Name="PnlProgress" Grid.Row="1" Background="{DynamicResource BgPanelActive}"
+        <Border x:Name="PnlProgress" Grid.Row="2" Background="{DynamicResource BgPanelActive}"
                 BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1"
                 Padding="16,6" IsVisible="False">
             <Grid ColumnDefinitions="*,Auto">
@@ -81,14 +102,14 @@
         </Border>
 
         <!-- 3. MAIN 4-MODE WORKSPACE AREA -->
-        <Grid Grid.Row="2" Background="{DynamicResource BgCanvas}">
+        <Grid Grid.Row="3" Background="{DynamicResource BgCanvas}">
 
             <!-- ========================================================= -->
             <!-- MODE 1: EXPLORE & SMART FILTERING                         -->
             <!-- ========================================================= -->
-            <Grid x:Name="PanelExplore" ColumnDefinitions="284,*" Background="{DynamicResource BgCanvas}">
-                <!-- Left Smart Navigation Tree -->
-                <Border Grid.Column="0" Background="{DynamicResource BgPanel}"
+            <Grid x:Name="PanelExplore" ColumnDefinitions="Auto,*" Background="{DynamicResource BgCanvas}">
+                <!-- Left Smart Navigation Tree (hidden until first scan so Start Card centers cleanly) -->
+                <Border x:Name="NavSidebar" Grid.Column="0" Width="284" IsVisible="False" Background="{DynamicResource BgPanel}"
                         BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,1,0" Padding="10">
                     <Grid RowDefinitions="Auto,*">
                         <StackPanel Grid.Row="0" Spacing="4" Margin="4,2,4,8">
@@ -98,33 +119,43 @@
                                        TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding #TxtRefFolderBanner.Text}" IsVisible="False"/>
                         </StackPanel>
 
-                        <ListBox x:Name="NavList" Grid.Row="1" Background="Transparent" BorderThickness="0"
-                                 SelectionChanged="NavList_SelectionChanged">
-                            <ListBox.ItemTemplate>
-                                <DataTemplate>
-                                    <Grid ColumnDefinitions="*,Auto" Margin="2,3">
-                                        <TextBlock Grid.Column="0" Text="{Binding DisplayTitle}" FontSize="12.5" FontWeight="Medium"
-                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock Grid.Column="1" Text="{Binding DisplayStats}" FontSize="11"
-                                                   Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="8,0,0,0"/>
-                                    </Grid>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
+                        <Grid Grid.Row="1">
+                            <TextBlock x:Name="NavEmptyHint"
+                                       Text="폴더를 스캔하면&#x0a;스마트 분류 · 연도 · 장소&#x0a;목록이 여기에 표시됩니다."
+                                       FontSize="12" Foreground="{DynamicResource TextSecondary}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       TextAlignment="Center" TextWrapping="Wrap" Margin="16,0"
+                                       LineHeight="20" Opacity="0.7"/>
+                            <ListBox x:Name="NavList" Background="Transparent" BorderThickness="0"
+                                     SelectionChanged="NavList_SelectionChanged">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid ColumnDefinitions="*,Auto" Margin="2,3">
+                                            <TextBlock Grid.Column="0" Text="{Binding DisplayTitle}" FontSize="12.5" FontWeight="Medium"
+                                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding DisplayStats}" FontSize="11"
+                                                       Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Grid>
                     </Grid>
                 </Border>
 
                 <!-- Right Filter Bar + Virtualized Grid -->
                 <Grid Grid.Column="1" RowDefinitions="Auto,*">
-                    <!-- Filter & Action Toolbar -->
-                    <Border Grid.Row="0" Background="{DynamicResource BgPanel}"
+                    <!-- Filter & Action Toolbar (hidden until first scan) -->
+                    <Border x:Name="ExploreFilterBar" Grid.Row="0" IsVisible="False" Background="{DynamicResource BgPanel}"
                             BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1" Padding="14,8">
                         <Grid ColumnDefinitions="*,Auto,Auto">
-                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                <TextBox x:Name="TxtSearch" Width="290" Watermark="🔍 파일명, 장소(서울/제주), 카메라, 태그, ★4, 흐림..."
+                            <Grid Grid.Column="0" ColumnDefinitions="*,Auto" VerticalAlignment="Center" Margin="0,0,10,0">
+                                <TextBox x:Name="TxtSearch" Grid.Column="0" MinWidth="260" MaxWidth="480"
+                                         HorizontalAlignment="Stretch"
+                                         Watermark="🔍 파일명, 장소(서울/제주), 카메라, 태그, ★4, 흐림..."
                                          FontSize="12.5" TextChanged="TxtSearch_TextChanged"/>
-                                <ComboBox x:Name="CmbSort" Width="154" FontSize="12" SelectedIndex="0"
-                                          SelectionChanged="CmbSort_SelectionChanged">
+                                <ComboBox x:Name="CmbSort" Grid.Column="1" Width="154" FontSize="12" SelectedIndex="0"
+                                          Margin="8,0,0,0" SelectionChanged="CmbSort_SelectionChanged">
                                     <ComboBoxItem Content="촬영일 최신순"/>
                                     <ComboBoxItem Content="촬영일 오래된순"/>
                                     <ComboBoxItem Content="파일 크기 큰순"/>
@@ -132,16 +163,16 @@
                                     <ComboBoxItem Content="별점 높은순"/>
                                     <ComboBoxItem Content="파일명순"/>
                                 </ComboBox>
-                            </StackPanel>
+                            </Grid>
 
                             <TextBlock x:Name="TxtExploreSummary" Grid.Column="1" Text="" FontSize="12"
-                                       Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="12,0"/>
+                                       Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="4,0,12,0"/>
 
                             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <Button Classes="secondaryBtn" Content="전체 선택" Padding="9,5" FontSize="11.5" Click="BtnExploreSelectAll_Click"/>
-                                <Button Classes="secondaryBtn" Content="해제" Padding="9,5" FontSize="11.5" Click="BtnExploreUnselectAll_Click"/>
+                                <Button Classes="secondaryBtn" Content="전체 선택" Padding="10,6" FontSize="11.5" Click="BtnExploreSelectAll_Click"/>
+                                <Button Classes="secondaryBtn" Content="해제" Padding="10,6" FontSize="11.5" Click="BtnExploreUnselectAll_Click"/>
                                 <Button x:Name="BtnExploreTrash" Classes="primaryBtn" Background="{DynamicResource DangerBrush}"
-                                        Content="🗑 선택 휴지통" Padding="10,5" FontSize="11.5" IsEnabled="False"
+                                        Content="🗑 선택 휴지통" Padding="11,6" FontSize="11.5" IsEnabled="False"
                                         Click="BtnExploreTrash_Click"/>
                             </StackPanel>
                         </Grid>
@@ -149,12 +180,30 @@
 
                     <!-- Empty Hint + Grid -->
                     <Grid Grid.Row="1">
-                        <StackPanel x:Name="ExploreEmptyPanel" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" Margin="24">
-                            <TextBlock Text="🗂" FontSize="46" HorizontalAlignment="Center"/>
-                            <TextBlock Text="상단의 [📁 폴더 스캔]을 누르거나 사진 폴더를 이 창으로 드래그하세요." FontSize="14.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-                            <TextBlock Text="• SQLite 증분 캐시 고속 스캔 · dHash/pHash 중복·연사 분석 · 오프라인 GPS 장소 분류 · Dry-Run &amp; Undo 지원"
-                                       FontSize="12" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"/>
-                        </StackPanel>
+                        <Border x:Name="ExploreEmptyPanel" ZIndex="2" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderSubtle}"
+                                BorderThickness="1" CornerRadius="16" Padding="38,32" MaxWidth="620" Margin="24">
+                            <StackPanel Spacing="14" HorizontalAlignment="Center">
+                                <Border Width="64" Height="64" CornerRadius="16" Background="{DynamicResource BgCanvas}"
+                                        BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1" HorizontalAlignment="Center">
+                                    <TextBlock Text="📂" FontSize="30" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <TextBlock Text="정리할 사진 폴더를 선택하거나 여기로 끌어다 놓으세요"
+                                           FontSize="16" FontWeight="Bold" HorizontalAlignment="Center" TextAlignment="Center"/>
+                                <TextBlock Text="여러 폴더를 한 번에 선택할 수 있으며, 실행하기 전까지는 원본 파일이 변경되지 않습니다."
+                                           FontSize="12.5" Foreground="{DynamicResource TextSecondary}"
+                                           HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"/>
+                                <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center" Margin="0,6,0,2">
+                                    <Button Classes="primaryBtn" Content="🔍 전체 스캔 시작 (중복 · 화질 분석)"
+                                            Padding="16,9" FontSize="12.5" Click="BtnFullScanStart_Click"/>
+                                    <Button Classes="secondaryBtn" Content="⚡ 빠른 폴더 정리만 바로 시작"
+                                            Padding="16,9" FontSize="12.5" Click="BtnQuickOrganizeStart_Click"/>
+                                </StackPanel>
+                                <TextBlock Text="✓ 복수 폴더 지원   ·   ✓ 오프라인 장소 분류   ·   ✓ 미리보기 &amp; 원클릭 되돌리기"
+                                           FontSize="11.5" Foreground="{DynamicResource TextSecondary}"
+                                           HorizontalAlignment="Center" TextAlignment="Center" Opacity="0.85"/>
+                            </StackPanel>
+                        </Border>
 
                         <ListBox x:Name="ExploreGridList" Background="Transparent" BorderThickness="0" Padding="10"
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -638,9 +687,9 @@
                         <!-- Destination Folder -->
                         <Border Classes="settingCard" Margin="0">
                             <StackPanel Spacing="6">
-                                <TextBlock Text="2. 대상 루트 폴더" FontSize="12.5" FontWeight="SemiBold"/>
+                                <TextBlock Text="2. 저장할 위치" FontSize="12.5" FontWeight="SemiBold"/>
                                 <Grid ColumnDefinitions="*,Auto">
-                                    <TextBox x:Name="TxtOrgDest" Grid.Column="0" Watermark="정리할 대상 루트 폴더 선택..." FontSize="12"/>
+                                    <TextBox x:Name="TxtOrgDest" Grid.Column="0" Watermark="정리된 사진이 저장될 위치 선택..." FontSize="12"/>
                                     <Button Grid.Column="1" Classes="secondaryBtn" Content="선택" Margin="6,0,0,0" Padding="12,6" Click="BtnOrgPickDest_Click"/>
                                 </Grid>
                             </StackPanel>
@@ -774,7 +823,7 @@
         </Grid>
 
         <!-- 4. BOTTOM STATUS BAR -->
-        <Border Grid.Row="3" Background="{DynamicResource BgPanel}"
+        <Border Grid.Row="4" Background="{DynamicResource BgPanel}"
                 BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="14,5">
             <Grid ColumnDefinitions="*,Auto">
                 <TextBlock x:Name="TxtBottomStatus" Grid.Column="0" Text="준비됨 — 원본 파일은 명시적 실행 전까지 변경되지 않습니다."
@@ -786,7 +835,7 @@
         <!-- ========================================================= -->
         <!-- MODAL 1: SAFE RECYCLE BIN CONFIRMATION                    -->
         <!-- ========================================================= -->
-        <Border x:Name="ConfirmTrashOverlay" Grid.RowSpan="4" Background="#CC09090C" IsVisible="False">
+        <Border x:Name="ConfirmTrashOverlay" Grid.RowSpan="5" Background="#CC09090C" IsVisible="False">
             <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                     CornerRadius="12" Padding="24" Margin="20" HorizontalAlignment="Stretch" VerticalAlignment="Center" MaxWidth="480">
                 <StackPanel Spacing="14">
@@ -805,7 +854,7 @@
         <!-- ========================================================= -->
         <!-- MODAL 2: ORGANIZE EXECUTION CONFIRMATION                  -->
         <!-- ========================================================= -->
-        <Border x:Name="ConfirmOrganizeOverlay" Grid.RowSpan="4" Background="#CC09090C" IsVisible="False">
+        <Border x:Name="ConfirmOrganizeOverlay" Grid.RowSpan="5" Background="#CC09090C" IsVisible="False">
             <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                     CornerRadius="12" Padding="24" Margin="20" HorizontalAlignment="Stretch" VerticalAlignment="Center" MaxWidth="480">
                 <StackPanel Spacing="14">
@@ -824,7 +873,7 @@
         <!-- ========================================================= -->
         <!-- MODAL 3: CORE & OPTIONAL LOCAL AI / ADD-ON MANAGER        -->
         <!-- ========================================================= -->
-        <Border x:Name="ModulesOverlay" Grid.RowSpan="4" Background="#CC09090C" IsVisible="False">
+        <Border x:Name="ModulesOverlay" Grid.RowSpan="5" Background="#CC09090C" IsVisible="False">
             <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                     CornerRadius="12" Padding="22" Margin="20" HorizontalAlignment="Stretch" VerticalAlignment="Center" MaxWidth="780" MaxHeight="740">
                 <Grid RowDefinitions="Auto,Auto,*,Auto">
@@ -892,7 +941,7 @@
         <!-- ========================================================= -->
         <!-- MODAL 4: CUSTOM PRESET ADD / EDIT DIALOG                  -->
         <!-- ========================================================= -->
-        <Border x:Name="PresetEditorOverlay" Grid.RowSpan="4" Background="#CC09090C" IsVisible="False">
+        <Border x:Name="PresetEditorOverlay" Grid.RowSpan="5" Background="#CC09090C" IsVisible="False">
             <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                     CornerRadius="12" Padding="22" Margin="20" HorizontalAlignment="Stretch" VerticalAlignment="Center" MaxWidth="460">
                 <StackPanel Spacing="12">
@@ -918,7 +967,7 @@
         <!-- ========================================================= -->
         <!-- MODAL 5: BUILT-IN ORGANIZER MANUAL & WORKFLOW GUIDE       -->
         <!-- ========================================================= -->
-        <Border x:Name="ManualOverlay" Grid.RowSpan="4" Background="#CC09090C" IsVisible="False">
+        <Border x:Name="ManualOverlay" Grid.RowSpan="5" Background="#CC09090C" IsVisible="False">
             <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                     CornerRadius="12" Padding="24" Margin="24" HorizontalAlignment="Stretch" VerticalAlignment="Center" MaxWidth="840" MaxHeight="760">
                 <Grid RowDefinitions="Auto,*,Auto">

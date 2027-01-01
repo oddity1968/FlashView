@@ -56,8 +56,8 @@ public static class BatchOrganizeEngine
     [
         ("연도 / 연-월  (2026/2026-08)", "{YYYY}/{YYYY-MM}"),
         ("연도 / 연-월 / 일  (2026/2026-08/2026-08-15)", "{YYYY}/{YYYY-MM}/{YYYY-MM-DD}"),
-        ("연도 / 연-월 / 파일 형식  (2026/2026-08/RAW·사진·동영상)", "{YYYY}/{YYYY-MM}/{Type}"),
-        ("파일 형식 / 연도 / 연-월  (RAW/2026/2026-08)", "{Type}/{YYYY}/{YYYY-MM}"),
+        ("연도 / 연-월 / 파일 형식  (2026/2026-08/ARW·JPG·동영상)", "{YYYY}/{YYYY-MM}/{Type}"),
+        ("파일 형식 / 연도 / 연-월  (ARW/2026/2026-08)", "{Type}/{YYYY}/{YYYY-MM}"),
         ("연도 / 확장자  (2026/ARW·JPG·MP4)", "{YYYY}/{Ext}"),
         ("연도 / 연-월_장소  (2026/2026-08_제주)", "{YYYY}/{YYYY-MM}_{Location}"),
         ("연도 / 자동 이벤트 세션  (2026/2026-08-15_Event01)", "{YYYY}/{Event}"),
@@ -569,13 +569,8 @@ public static class BatchOrganizeEngine
             ? "NoLocation"
             : it.LocationName.Split('·').Last().Trim();
         string origStem = Path.GetFileNameWithoutExtension(it.Name);
-        string typeLabel = it.Kind switch
-        {
-            "raw" => "RAW",
-            "video" => "동영상",
-            _ => "사진"
-        };
         string extUpper = string.IsNullOrWhiteSpace(it.Extension) ? "FILE" : it.Extension.ToUpperInvariant();
+        string typeLabel = it.Kind == "video" ? "동영상" : extUpper;
 
         string expanded = template
             .Replace("{YYYY}", it.TakenAt.ToString("yyyy"), StringComparison.OrdinalIgnoreCase)

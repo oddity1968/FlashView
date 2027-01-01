@@ -268,6 +268,27 @@ public partial class OrganizerWindow : Window
 
     private async void BtnScanFolder_Click(object? sender, RoutedEventArgs e)
     {
+        await PickAndScanFoldersAsync();
+    }
+
+    private async void BtnFullScanStart_Click(object? sender, RoutedEventArgs e)
+    {
+        if (BtnFastScan is not null)
+            BtnFastScan.IsChecked = false;
+        await PickAndScanFoldersAsync();
+    }
+
+    private async void BtnQuickOrganizeStart_Click(object? sender, RoutedEventArgs e)
+    {
+        if (BtnFastScan is not null)
+            BtnFastScan.IsChecked = true;
+        await PickAndScanFoldersAsync();
+        if (_allItems.Count > 0)
+            SwitchMode(OrganizerViewMode.Organize);
+    }
+
+    private async Task PickAndScanFoldersAsync()
+    {
         var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
         {
             Title = "정리할 원본 사진 폴더 선택 (복수 선택 · 하위 폴더 포함)",
@@ -370,6 +391,10 @@ public partial class OrganizerWindow : Window
                 validFolders, _cacheDb, _referenceFolder, progress, cts.Token, fastMetadataOnly: fastOnly);
 
             _allItems = items;
+            bool hasItems = _allItems.Count > 0;
+            if (NavSidebar is not null) NavSidebar.IsVisible = hasItems;
+            if (ExploreFilterBar is not null) ExploreFilterBar.IsVisible = hasItems;
+            if (NavEmptyHint is not null) NavEmptyHint.IsVisible = !hasItems;
             ReclassifyAll(preserveSelection: false);
 
             double secs = summary.ElapsedMs / 1000.0;

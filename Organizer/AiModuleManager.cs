@@ -211,7 +211,13 @@ public static class AiModuleManager
                 SizeLabel = "시스템 연동",
                 IsCore = false,
                 IsInstalled = ffmpegPath is not null,
-                DetailNote = ffmpegPath is not null ? $"연동됨: {ffmpegPath}" : "미설치 — 시스템에 ffmpeg 설치 시 자동 활성화"
+                DetailNote = ffmpegPath is not null
+                    ? $"연동됨: {ffmpegPath}"
+                    : (OperatingSystem.IsWindows()
+                        ? "원클릭 PowerShell(winget) 자동 설치 지원"
+                        : (OperatingSystem.IsMacOS()
+                            ? "원클릭 Homebrew(brew) 자동 설치 지원"
+                            : "미설치 — 시스템에 ffmpeg 설치 시 자동 활성화"))
             }
         ];
     }
@@ -220,6 +226,9 @@ public static class AiModuleManager
         OptionalModuleStatus module,
         CancellationToken ct = default)
     {
+        if (module.Id == "addon-ffmpeg")
+            return await InstallFfmpegAsync(module, ct).ConfigureAwait(false);
+
         if (module.IsRuntimeArchive)
         {
             var (rtOk, rtMsg) = await OnnxRuntimeLoader.DownloadAndInstallRuntimeAsync(ct).ConfigureAwait(false);
@@ -265,6 +274,60 @@ public static class AiModuleManager
         catch (Exception ex)
         {
             return (false, $"다운로드 실패: {ex.Message}");
+        }
+    }
+
+    private static async Task<(bool Success, string Message)> InstallFfmpegAsync(
+        OptionalModuleStatus module,
+        CancellationToken ct)
+    {
+        try
+        {
+            ProcessStartInfo psi;
+            if (OperatingSystem.IsWindows())
+            {
+                psi = new ProcessStartInfo
+                {
+                    FileName = "powershell.exe",
+                    Arguments = "-NoProfile -ExecutionPolicy Bypass -Command \"winget install -e --id Gyan.FFmpeg --accept-package-agreements --accept-source-agreements\"",
+                    UseShellExecute = false,
+                    CreateNoWindow = false
+                };
+            }
+            else if (OperatingSystem.IsMacOS())
+            {
+                psi = new ProcessStartInfo
+                {
+                    FileName = "/bin/zsh",
+                    Arguments = "-lc \"brew install ffmpeg\"",
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+            }
+            else
+            {
+                return (false, "Linux에서는 패키지 관리자(예: sudo apt install ffmpeg)로 설치해 주세요.");
+            }
+
+            using var proc = Process.Start(psi);
+            if (proc is null)
+                return (false, "설치 프로세스를 시작하지 못했습니다.");
+
+            await proc.WaitForExitAsync(ct).ConfigureAwait(false);
+
+            string? ffmpegPath = FindFfmpegExecutable();
+            if (ffmpegPath is not null)
+            {
+                module.IsInstalled = true;
+                module.DetailNote = $"연동됨: {ffmpegPath}";
+                return (true, "FFmpeg 설치 및 연동 완료 — 동영상 썸네일이 활성화되었습니다.");
+            }
+
+            return (false, $"FFmpeg 자동 설치가 완료되지 않았습니다 (종료 코드 {proc.ExitCode}). 수동 설치 후 다시 확인해 주세요.");
+        }
+        catch (Exception ex)
+        {
+            return (false, $"FFmpeg 자동 설치 오류: {ex.Message}");
         }
     }
 

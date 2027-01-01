@@ -12,7 +12,7 @@
 
     <Grid x:Name="RootGrid">
         <Grid.RowDefinitions>
-            <RowDefinition Height="46"/>
+            <RowDefinition Height="48"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="106"/>
@@ -21,10 +21,10 @@
 
         <!-- 1. TOP TOOLBAR (Buttons never clip; title stays true window-centered & ellipses cleanly) -->
         <Border x:Name="TopToolbar" Grid.Row="0" Background="{DynamicResource BgPanel}"
-                BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1" Padding="10,0">
+                BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1" Padding="12,0">
             <Grid x:Name="ToolbarGrid" ColumnDefinitions="Auto,*,Auto" SizeChanged="Toolbar_SizeChanged">
                 <!-- Left: Logo, One-Click Open & Image Controls -->
-                <StackPanel x:Name="LeftToolbarPanel" Grid.Column="0" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center" Spacing="2" SizeChanged="Toolbar_SizeChanged">
+                <StackPanel x:Name="LeftToolbarPanel" Grid.Column="0" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center" Spacing="3" SizeChanged="Toolbar_SizeChanged">
                     <Image Source="avares://FlashView/Assets/flashview.png" Width="24" Height="24" Margin="2,0,8,0" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality"/>
                     <Button Classes="iconBtn" Click="BtnOpenFile_Click" ToolTip.Tip="사진 열기 — 1장 선택 시 폴더 전체 로드, 다중 선택 시 선택한 사진만 보기 (Ctrl+O)">
                         <StackPanel Orientation="Horizontal" Spacing="4">
@@ -195,19 +195,27 @@
                            RenderOptions.BitmapInterpolationMode="HighQuality"/>
                 </Canvas>
 
-                <!-- Welcome Panel -->
+                <!-- Welcome Panel (Unified card style matching Smart Organizer) -->
                 <ScrollViewer x:Name="WelcomePanel" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" IsVisible="True">
-                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="680" Margin="24,16">
-                        <Image Source="avares://FlashView/Assets/flashview.png" Width="76" Height="76" HorizontalAlignment="Center" Margin="0,0,0,12" RenderOptions.BitmapInterpolationMode="HighQuality"/>
-                        <TextBlock Text="FlashView" FontSize="26" FontWeight="Bold" HorizontalAlignment="Center"/>
-                        <TextBlock Text="초고속 크로스플랫폼 사진 뷰어 (Windows · macOS · Linux) — 사진이나 폴더를 드래그하세요"
-                                   FontSize="13.5" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center"
-                                   TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,18"/>
-                        <Button Content="📂 사진 열기 (Ctrl+O)" Click="BtnOpenFile_Click" Classes="primaryBtn" Padding="20,10" HorizontalAlignment="Center" Focusable="False"/>
-                        <TextBlock Text="지원 포맷: JPG, PNG, WebP, HEIC, AVIF, GIF(애니메이션), RAW(CR2/CR3/NEF/ARW/DNG 등), PSD, TIFF"
-                                   FontSize="12" Foreground="#6A6A7A" HorizontalAlignment="Center"
-                                   TextWrapping="Wrap" TextAlignment="Center" Margin="0,16,0,0"/>
-                    </StackPanel>
+                    <Border HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderSubtle}"
+                            BorderThickness="1" CornerRadius="16" Padding="38,32" MaxWidth="560" Margin="24,16">
+                        <StackPanel Spacing="14" HorizontalAlignment="Center">
+                            <Image Source="avares://FlashView/Assets/flashview.png" Width="68" Height="68" HorizontalAlignment="Center"
+                                   RenderOptions.BitmapInterpolationMode="HighQuality"/>
+                            <TextBlock Text="FlashView" FontSize="24" FontWeight="Bold" HorizontalAlignment="Center"/>
+                            <TextBlock Text="사진이나 폴더를 여기로 끌어다 놓아 바로 감상하세요"
+                                       FontSize="13.5" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center"
+                                       TextWrapping="Wrap" TextAlignment="Center"/>
+                            <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center" Margin="0,4,0,2">
+                                <Button Content="📂 사진 열기 (Ctrl+O)" Click="BtnOpenFile_Click" Classes="primaryBtn" Padding="18,9" Focusable="False"/>
+                                <Button Content="🗂 스마트 사진 정리 (Ctrl+G)" Click="BtnOrganizer_Click" Classes="secondaryBtn" Padding="16,9" Focusable="False"/>
+                            </StackPanel>
+                            <TextBlock Text="JPG · PNG · WebP · HEIC · AVIF · GIF · RAW(ARW/CR2/CR3/NEF/DNG) · PSD · TIFF"
+                                       FontSize="11.5" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center"
+                                       TextWrapping="Wrap" TextAlignment="Center" Opacity="0.85"/>
+                        </StackPanel>
+                    </Border>
                 </ScrollViewer>
 
                 <!-- Prev / Next Overlay Buttons -->

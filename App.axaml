@@ -49,7 +49,7 @@
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Padding" Value="16,8"/>
-            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="CornerRadius" Value="7"/>
         </Style>
         <Style Selector="Button.secondaryBtn">
             <Setter Property="Background" Value="{DynamicResource BgPanelHover}"/>
@@ -57,29 +57,42 @@
             <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="14,7"/>
-            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="CornerRadius" Value="7"/>
+        </Style>
+        <Style Selector="ToggleButton.secondaryBtn">
+            <Setter Property="Background" Value="{DynamicResource BgPanelHover}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="14,7"/>
+            <Setter Property="CornerRadius" Value="7"/>
+        </Style>
+        <Style Selector="ToggleButton.secondaryBtn:checked /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+            <Setter Property="Foreground" Value="White"/>
         </Style>
 
         <Style Selector="Border.settingCard">
             <Setter Property="Background" Value="{DynamicResource BgPanel}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="CornerRadius" Value="10"/>
             <Setter Property="Padding" Value="16,13"/>
             <Setter Property="Margin" Value="0,0,0,10"/>
         </Style>
     </Application.Styles>
 
     <Application.Resources>
-        <SolidColorBrush x:Key="BgCanvas" Color="#0C0C0F"/>
-        <SolidColorBrush x:Key="BgPanel" Color="#15151A"/>
-        <SolidColorBrush x:Key="BgPanelHover" Color="#22222B"/>
-        <SolidColorBrush x:Key="BgPanelActive" Color="#2B2B38"/>
-        <SolidColorBrush x:Key="BorderSubtle" Color="#262630"/>
-        <SolidColorBrush x:Key="TextPrimary" Color="#F2F2F7"/>
-        <SolidColorBrush x:Key="TextSecondary" Color="#9898A6"/>
-        <SolidColorBrush x:Key="AccentBrush" Color="#4F8CFF"/>
-        <SolidColorBrush x:Key="DangerBrush" Color="#FF5A5F"/>
+        <SolidColorBrush x:Key="BgCanvas" Color="#0E1117"/>
+        <SolidColorBrush x:Key="BgPanel" Color="#161B24"/>
+        <SolidColorBrush x:Key="BgPanelHover" Color="#1F2633"/>
+        <SolidColorBrush x:Key="BgPanelActive" Color="#252E42"/>
+        <SolidColorBrush x:Key="BorderSubtle" Color="#262E3D"/>
+        <SolidColorBrush x:Key="TextPrimary" Color="#F1F5F9"/>
+        <SolidColorBrush x:Key="TextSecondary" Color="#94A3B8"/>
+        <SolidColorBrush x:Key="AccentBrush" Color="#6366F1"/>
+        <SolidColorBrush x:Key="DangerBrush" Color="#EF4444"/>
 
         <ControlTheme x:Key="SegTabTheme" TargetType="RadioButton">
             <Setter Property="Background" Value="Transparent"/>

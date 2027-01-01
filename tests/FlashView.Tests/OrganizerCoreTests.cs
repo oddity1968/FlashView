@@ -334,10 +334,10 @@ public sealed class OrganizerCoreTests
             var jpgPlan = planType.First(p => p.SourcePath == jpgPath);
             var vidPlan = planType.First(p => p.SourcePath == movPath);
 
-            Assert.Equal(Path.Combine(destRoot, "2026", "2026-01", "RAW", "ODD04396.ARW"), rawPlan.TargetPath);
-            Assert.Equal(Path.Combine(destRoot, "2026", "2026-01", "사진", "ODD04396.JPG"), jpgPlan.TargetPath);
+            Assert.Equal(Path.Combine(destRoot, "2026", "2026-01", "ARW", "ODD04396.ARW"), rawPlan.TargetPath);
+            Assert.Equal(Path.Combine(destRoot, "2026", "2026-01", "JPG", "ODD04396.JPG"), jpgPlan.TargetPath);
             Assert.Equal(Path.Combine(destRoot, "2026", "2026-01", "동영상", "C0001.MP4"), vidPlan.TargetPath);
-            // Only .xmp sidecar follows rawItem into RAW folder; jpgItem stays in 사진 folder!
+            // Only .xmp sidecar follows rawItem into RAW folder; jpgItem stays in JPG folder!
             Assert.Single(rawPlan.CompanionMappings);
             Assert.EndsWith(".xmp", rawPlan.CompanionMappings[0].Target, StringComparison.OrdinalIgnoreCase);
 
@@ -380,9 +380,9 @@ public sealed class OrganizerCoreTests
                 KeepLivePhotoWithPhotoOnFormatSplit = true
             });
             Assert.Single(planLiveTogether);
-            Assert.Equal(Path.Combine(destRoot, "2026", "사진", "IMG_1001.HEIC"), planLiveTogether[0].TargetPath);
+            Assert.Equal(Path.Combine(destRoot, "2026", "HEIC", "IMG_1001.HEIC"), planLiveTogether[0].TargetPath);
             Assert.Single(planLiveTogether[0].CompanionMappings);
-            Assert.Equal(Path.Combine(destRoot, "2026", "사진", "IMG_1001.MOV"), planLiveTogether[0].CompanionMappings[0].Target);
+            Assert.Equal(Path.Combine(destRoot, "2026", "HEIC", "IMG_1001.MOV"), planLiveTogether[0].CompanionMappings[0].Target);
 
             // Mode B: KeepLivePhotoWithPhotoOnFormatSplit = false -> .MOV splits into 동영상 folder
             var planLiveSeparate = BatchOrganizeEngine.BuildDryRunPlan([heicItem, liveMovItem], new OrganizePlanOptions
@@ -395,7 +395,7 @@ public sealed class OrganizerCoreTests
                 KeepLivePhotoWithPhotoOnFormatSplit = false
             });
             Assert.Equal(2, planLiveSeparate.Count);
-            Assert.Equal(Path.Combine(destRoot, "2026", "사진", "IMG_1001.HEIC"), planLiveSeparate.First(p => p.SourcePath == heicPath).TargetPath);
+            Assert.Equal(Path.Combine(destRoot, "2026", "HEIC", "IMG_1001.HEIC"), planLiveSeparate.First(p => p.SourcePath == heicPath).TargetPath);
             Assert.Equal(Path.Combine(destRoot, "2026", "동영상", "IMG_1001.MOV"), planLiveSeparate.First(p => p.SourcePath == liveMovPath).TargetPath);
 
             // 3. Synthetic RAW (.ARW) embedded JPEG preview extraction (>48KB JPEG inside TIFF-like wrapper)
