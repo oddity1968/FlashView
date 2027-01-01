@@ -116,6 +116,7 @@ public partial class OrganizerWindow : Window
         RefreshUndoHistory();
 
         AddHandler(KeyDownEvent, Window_PreviewKeyDown, RoutingStrategies.Tunnel);
+        AddHandler(KeyUpEvent, Window_PreviewKeyUp, RoutingStrategies.Tunnel);
         AddHandler(DragDrop.DragOverEvent, Window_DragOver);
         AddHandler(DragDrop.DropEvent, Window_Drop);
 
@@ -213,10 +214,25 @@ public partial class OrganizerWindow : Window
 
     #region Deterministic 4-Tab Mode Switching, Drag & Drop, and Keyboard Shortcuts
 
-    private void TabExplore_Click(object? sender, RoutedEventArgs e) => SwitchMode(OrganizerViewMode.Explore);
-    private void TabCompare_Click(object? sender, RoutedEventArgs e) => SwitchMode(OrganizerViewMode.Compare);
-    private void TabCull_Click(object? sender, RoutedEventArgs e) => SwitchMode(OrganizerViewMode.Cull);
-    private void TabOrganize_Click(object? sender, RoutedEventArgs e) => SwitchMode(OrganizerViewMode.Organize);
+    private void TabExplore_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_activeMode != OrganizerViewMode.Explore) SwitchMode(OrganizerViewMode.Explore);
+    }
+
+    private void TabCompare_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_activeMode != OrganizerViewMode.Compare) SwitchMode(OrganizerViewMode.Compare);
+    }
+
+    private void TabCull_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_activeMode != OrganizerViewMode.Cull) SwitchMode(OrganizerViewMode.Cull);
+    }
+
+    private void TabOrganize_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_activeMode != OrganizerViewMode.Organize) SwitchMode(OrganizerViewMode.Organize);
+    }
 
     public void SwitchMode(OrganizerViewMode mode)
     {
@@ -278,6 +294,18 @@ public partial class OrganizerWindow : Window
 
         if (folders.Count > 0)
             await RunScanAsync(folders);
+    }
+
+    private void Window_PreviewKeyUp(object? sender, KeyEventArgs e)
+    {
+        if (FocusManager?.GetFocusedElement() is TextBox)
+            return;
+
+        if (_activeMode == OrganizerViewMode.Cull &&
+            (e.Key == Key.Space || _settings.Matches(ShortcutActions.OrgToggleZoom, e.Key, e.KeyModifiers)))
+        {
+            e.Handled = true;
+        }
     }
 
     private void Window_PreviewKeyDown(object? sender, KeyEventArgs e)
@@ -1208,8 +1236,11 @@ public partial class OrganizerWindow : Window
         ApplyCullTransform();
 
         TxtCullIndex.Text = $"{_cullIndex + 1:N0} / {_exploreFiltered.Count:N0}";
-        TxtCullFileInfo.Text = $"{item.Name} · {item.FormattedResolution} · 초점 {item.FocusScore:F0} · {item.FormattedDate}" +
-                               (item.HasLocation ? $" · 📍 {item.LocationName}" : "");
+        string focusPart = item.FocusScore > 0 ? $" · 초점 {item.FocusScore:F0}" : "";
+        string locationPart = item.HasLocation ? $" · 📍 {item.LocationName}" : "";
+        string infoText = $"{item.Name} · {item.FormattedResolution}{focusPart} · {item.FormattedDate}{locationPart}";
+        TxtCullFileInfo.Text = infoText;
+        ToolTip.SetTip(TxtCullFileInfo, infoText);
         UpdateCullStatusHud(item);
 
         _cullLoadCts?.Cancel();
