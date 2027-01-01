@@ -268,7 +268,22 @@
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                     <ListBox.Styles>
                         <Style Selector="ListBoxItem">
+                            <Setter Property="Focusable" Value="False"/>
+                            <Setter Property="FocusAdorner" Value="{x:Null}"/>
                             <Setter Property="Padding" Value="2"/>
+                            <Setter Property="Background" Value="Transparent"/>
+                        </Style>
+                        <Style Selector="ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+                            <Setter Property="Background" Value="Transparent"/>
+                        </Style>
+                        <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+                            <Setter Property="Background" Value="Transparent"/>
+                        </Style>
+                        <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+                            <Setter Property="Background" Value="Transparent"/>
+                        </Style>
+                        <Style Selector="ListBoxItem:selected:focus /template/ ContentPresenter#PART_ContentPresenter">
+                            <Setter Property="Background" Value="Transparent"/>
                         </Style>
                     </ListBox.Styles>
                     <ListBox.ItemTemplate>
@@ -490,10 +505,39 @@
         <Border x:Name="FilmstripBorder" Grid.Row="3" Background="{DynamicResource BgPanel}"
                 BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,1,0,0">
             <ListBox x:Name="FilmstripList" Background="Transparent" BorderThickness="0"
+                     SelectionMode="Single"
                      ScrollViewer.HorizontalScrollBarVisibility="Auto"
                      ScrollViewer.VerticalScrollBarVisibility="Disabled"
                      SelectionChanged="FilmstripList_SelectionChanged"
                      Focusable="False" Padding="6,4">
+                <ListBox.Styles>
+                    <Style Selector="ListBoxItem">
+                        <Setter Property="Focusable" Value="False"/>
+                        <Setter Property="FocusAdorner" Value="{x:Null}"/>
+                        <Setter Property="Padding" Value="3,2"/>
+                        <Setter Property="Margin" Value="0"/>
+                        <Setter Property="Background" Value="Transparent"/>
+                        <Setter Property="CornerRadius" Value="7"/>
+                    </Style>
+                    <Style Selector="ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+                        <Setter Property="Background" Value="Transparent"/>
+                    </Style>
+                    <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+                        <Setter Property="Background" Value="{DynamicResource BgPanelHover}"/>
+                    </Style>
+                    <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+                        <Setter Property="Background" Value="Transparent"/>
+                    </Style>
+                    <Style Selector="ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+                        <Setter Property="Background" Value="Transparent"/>
+                    </Style>
+                    <Style Selector="ListBoxItem:selected:focus /template/ ContentPresenter#PART_ContentPresenter">
+                        <Setter Property="Background" Value="Transparent"/>
+                    </Style>
+                    <Style Selector="ListBoxItem:selected:focus:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+                        <Setter Property="Background" Value="Transparent"/>
+                    </Style>
+                </ListBox.Styles>
                 <ListBox.ItemsPanel>
                     <ItemsPanelTemplate>
                         <VirtualizingStackPanel Orientation="Horizontal"/>
@@ -501,7 +545,8 @@
                 </ListBox.ItemsPanel>
                 <ListBox.ItemTemplate>
                     <DataTemplate>
-                        <Border Width="86" Height="86" CornerRadius="6" Background="#1D1D24" Padding="3"
+                        <Border Width="86" Height="86" CornerRadius="6" Background="#1D1D24" Padding="2"
+                                BorderThickness="2" BorderBrush="{Binding SelectionBorderBrush}"
                                 AttachedToVisualTree="ThumbnailItem_Attached">
                             <Image Source="{Binding Thumbnail}" Stretch="Uniform"
                                    RenderOptions.BitmapInterpolationMode="LowQuality"/>

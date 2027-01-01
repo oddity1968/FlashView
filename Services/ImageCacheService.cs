@@ -14,8 +14,8 @@ public sealed class ImageCacheService : IDisposable
         lock (_lock)
         {
             _maxMemoryBytes = Math.Clamp(maxMemoryMB, 128, 4096) * 1024L * 1024L;
-            _maxEntries = Math.Clamp(maxMemoryMB / 32, 6, 48);
-            _prefetchCount = Math.Clamp(prefetchCount, 0, 6);
+            _maxEntries = Math.Clamp(maxMemoryMB / 16, 12, 64);
+            _prefetchCount = Math.Clamp(prefetchCount, 0, 8);
             EvictIfNeeded();
         }
     }
@@ -50,27 +50,30 @@ public sealed class ImageCacheService : IDisposable
         return false;
     }
 
-    public Task<DecodedImage> GetOrDecodeAsync(string path, CancellationToken ct = default)
+    public Task<DecodedImage> GetOrDecodeAsync(string path, CancellationToken ct = default, bool preferFastPreview = false)
     {
-        if (TryGetCached(path, out var cached) && cached is not null)
+        if (TryGetCached(path, out var cached) && cached is not null &&
+            (preferFastPreview || !cached.IsDownsampledPreview))
         {
             return Task.FromResult(cached);
         }
 
-        return _inFlight.GetOrAdd(path, p => DecodeAndCacheAsync(p, ct));
+        string flightKey = preferFastPreview ? path : path + "|full";
+        int maxDim = preferFastPreview ? ImageDecoderService.FastDisplayMaxDimension : 0;
+        return _inFlight.GetOrAdd(flightKey, _ => DecodeAndCacheAsync(path, flightKey, maxDim, ct));
     }
 
-    private async Task<DecodedImage> DecodeAndCacheAsync(string path, CancellationToken ct)
+    private async Task<DecodedImage> DecodeAndCacheAsync(string path, string flightKey, int maxDisplayDimension, CancellationToken ct)
     {
         try
         {
-            var decoded = await Task.Run(() => ImageDecoderService.DecodeFull(path, ct), ct).ConfigureAwait(false);
+            var decoded = await Task.Run(() => ImageDecoderService.DecodeFull(path, ct, maxDisplayDimension), ct).ConfigureAwait(false);
             Put(path, decoded);
             return decoded;
         }
         finally
         {
-            _inFlight.TryRemove(path, out _);
+            _inFlight.TryRemove(flightKey, out _);
         }
     }
 
@@ -105,20 +108,15 @@ public sealed class ImageCacheService : IDisposable
         }
     }
 
-    public void PrefetchAround(IReadOnlyList<ImageEntry> entries, int currentIndex, int direction)
+    public void PrefetchAround(IReadOnlyList<ImageEntry> entries, int currentIndex, int direction, bool preferFastPreview = true)
     {
         if (_prefetchCount <= 0 || entries.Count <= 1 || currentIndex < 0 || currentIndex >= entries.Count)
             return;
 
-        _prefetchCts?.Cancel();
-        _prefetchCts?.Dispose();
-        var cts = new CancellationTokenSource();
-        _prefetchCts = cts;
-        var token = cts.Token;
-
         int step = direction < 0 ? -1 : 1;
-        var offsets = new List<int>(_prefetchCount + 1);
-        for (int i = 1; i <= _prefetchCount; i++)
+        int ahead = Math.Max(_prefetchCount, 3);
+        var offsets = new List<int>(ahead + 1);
+        for (int i = 1; i <= ahead; i++)
             offsets.Add(step * i);
         offsets.Add(-step);
 
@@ -136,21 +134,71 @@ public sealed class ImageCacheService : IDisposable
             }
         }
 
+        StartPrefetch(targets, preferFastPreview);
+    }
+
+    public void PrefetchPaths(IReadOnlyList<string> paths, int currentIndex, int direction, bool preferFastPreview = true)
+    {
+        if (_prefetchCount <= 0 || paths.Count <= 1 || currentIndex < 0 || currentIndex >= paths.Count)
+            return;
+
+        int step = direction < 0 ? -1 : 1;
+        int ahead = Math.Max(_prefetchCount, 4);
+        var offsets = new List<int>(ahead + 2);
+        for (int i = 1; i <= ahead; i++)
+            offsets.Add(step * i);
+        for (int i = 1; i <= 2; i++)
+            offsets.Add(-step * i);
+
+        var targets = new List<string>(offsets.Count);
+        foreach (int offset in offsets)
+        {
+            int idx = currentIndex + offset;
+            if (idx >= 0 && idx < paths.Count)
+            {
+                string p = paths[idx];
+                if (!string.IsNullOrEmpty(p) && !TryGetCached(p, out _) && !_inFlight.ContainsKey(p))
+                {
+                    targets.Add(p);
+                }
+            }
+        }
+
+        StartPrefetch(targets, preferFastPreview);
+    }
+
+    private void StartPrefetch(List<string> targets, bool preferFastPreview)
+    {
+        _prefetchCts?.Cancel();
+        _prefetchCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _prefetchCts = cts;
+        var token = cts.Token;
+
         if (targets.Count == 0) return;
 
         _ = Task.Run(async () =>
         {
-            foreach (string target in targets)
+            try
             {
-                if (token.IsCancellationRequested) break;
-                try
-                {
-                    await GetOrDecodeAsync(target, token).ConfigureAwait(false);
-                }
-                catch
-                {
-                    // Ignore prefetch errors/cancellations
-                }
+                await Parallel.ForEachAsync(
+                    targets,
+                    new ParallelOptions { MaxDegreeOfParallelism = 3, CancellationToken = token },
+                    async (target, ct) =>
+                    {
+                        try
+                        {
+                            await GetOrDecodeAsync(target, ct, preferFastPreview).ConfigureAwait(false);
+                        }
+                        catch
+                        {
+                            // Ignore prefetch errors/cancellations
+                        }
+                    }).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Ignore cancellation
             }
         }, token);
     }

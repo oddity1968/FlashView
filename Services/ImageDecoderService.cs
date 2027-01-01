@@ -14,6 +14,8 @@ namespace FlashView.Services;
 
 public static class ImageDecoderService
 {
+    public const int FastDisplayMaxDimension = 2560;
+
     public static bool PreferFastRawEmbeddedPreview { get; set; } = true;
 
     private static readonly HashSet<string> SkiaFastExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -26,7 +28,7 @@ public static class ImageDecoderService
         ".gif", ".webp"
     };
 
-    public static DecodedImage DecodeFull(string filePath, CancellationToken ct = default)
+    public static DecodedImage DecodeFull(string filePath, CancellationToken ct = default, int maxDisplayDimension = 0)
     {
         var sw = Stopwatch.StartNew();
         string ext = Path.GetExtension(filePath).ToLowerInvariant();
@@ -36,7 +38,7 @@ public static class ImageDecoderService
         // 0. Archive (.zip / .cbz) direct in-memory decode
         if (ArchiveImageService.TryParseVirtualPath(filePath, out string archivePath, out string entryName))
         {
-            return DecodeFullFromArchive(filePath, archivePath, entryName, sw, ct);
+            return DecodeFullFromArchive(filePath, archivePath, entryName, sw, ct, maxDisplayDimension);
         }
 
         // 1. Check animated GIF / WebP
@@ -47,10 +49,10 @@ public static class ImageDecoderService
                 return animResult;
         }
 
-        // 1.5 Fast RAW embedded JPEG path (BandiView-style 20-50ms vs 2s+ full demosaic)
+        // 1.5 Fast RAW embedded JPEG path (TIFF Seek 2-3MB + optional 2560px fast decode)
         if (PreferFastRawEmbeddedPreview && RawExtensions.Contains(ext))
         {
-            var rawResult = TryDecodeFullRawEmbedded(filePath, sw);
+            var rawResult = TryDecodeFullRawEmbedded(filePath, sw, maxDisplayDimension);
             if (rawResult is not null)
                 return rawResult;
         }
@@ -61,7 +63,7 @@ public static class ImageDecoderService
             int orient = ext is ".jpg" or ".jpeg" or ".jfif" ? GetExifOrientation(filePath) : 1;
             try
             {
-                return DecodeWithSkia(filePath, sw, orient);
+                return DecodeWithSkia(filePath, sw, orient, maxDisplayDimension);
             }
             catch
             {
@@ -370,8 +372,74 @@ public static class ImageDecoderService
         _ => OrientationType.TopLeft
     };
 
-    private static DecodedImage DecodeWithSkia(string filePath, Stopwatch sw, int orient = 1)
+    private static bool TryReadJpegDimensions(ReadOnlySpan<byte> span, out int width, out int height)
     {
+        width = 0;
+        height = 0;
+        if (span.Length < 12 || span[0] != 0xFF || span[1] != 0xD8)
+            return false;
+
+        int pos = 2;
+        while (pos + 4 <= span.Length)
+        {
+            if (span[pos] != 0xFF) break;
+            while (pos < span.Length && span[pos] == 0xFF) pos++;
+            if (pos >= span.Length) break;
+
+            byte marker = span[pos++];
+            if (marker == 0xD9 || marker == 0xDA) break;
+            if (marker == 0x00 || marker == 0xD8 || (marker >= 0xD0 && marker <= 0xD7)) continue;
+
+            if (pos + 2 > span.Length) break;
+            int segLen = (span[pos] << 8) | span[pos + 1];
+            if (segLen < 2) break;
+
+            // SOF0 / SOF1 / SOF2
+            if (marker is 0xC0 or 0xC1 or 0xC2 && pos + 7 <= span.Length)
+            {
+                height = (span[pos + 3] << 8) | span[pos + 4];
+                width = (span[pos + 5] << 8) | span[pos + 6];
+                return width > 0 && height > 0;
+            }
+
+            pos += segLen;
+        }
+        return false;
+    }
+
+    private static DecodedImage DecodeWithSkia(string filePath, Stopwatch sw, int orient = 1, int maxDisplayDimension = 0)
+    {
+        int origW = 0, origH = 0;
+        bool isDownsampled = false;
+        int decodeWidth = 0;
+
+        if (maxDisplayDimension > 0)
+        {
+            string ext = Path.GetExtension(filePath).ToLowerInvariant();
+            if (ext is ".jpg" or ".jpeg" or ".jfif")
+            {
+                byte[]? header = ReadHeaderBuffer(filePath, ExifHeaderReadBytes, out int read);
+                if (header is not null)
+                {
+                    try
+                    {
+                        if (read > 0 && TryReadJpegDimensions(header.AsSpan(0, read), out origW, out origH) &&
+                            Math.Max(origW, origH) > maxDisplayDimension)
+                        {
+                            decodeWidth = origW >= origH
+                                ? maxDisplayDimension
+                                : Math.Max(1, (int)Math.Round(maxDisplayDimension * (double)origW / origH));
+                            isDownsampled = true;
+                        }
+                    }
+                    finally
+                    {
+                        ArrayPool<byte>.Shared.Return(header);
+                    }
+                }
+            }
+        }
+
         using var fs = new FileStream(
             filePath,
             FileMode.Open,
@@ -380,7 +448,10 @@ public static class ImageDecoderService
             bufferSize: 65536,
             FileOptions.SequentialScan);
 
-        Bitmap bmp = new Bitmap(fs);
+        Bitmap bmp = isDownsampled
+            ? Bitmap.DecodeToWidth(fs, decodeWidth, BitmapInterpolationMode.MediumQuality)
+            : new Bitmap(fs);
+
         string decoderName = "Skia (Native)";
         if (orient is >= 2 and <= 8)
         {
@@ -389,10 +460,15 @@ public static class ImageDecoderService
             bmp = oriented;
             decoderName = "Skia (Native · AutoOrient)";
         }
+        if (isDownsampled)
+            decoderName += " · Fast";
 
         sw.Stop();
         int w = bmp.PixelSize.Width;
         int h = bmp.PixelSize.Height;
+        bool swapped = orient is >= 5 and <= 8;
+        int finalOrigW = isDownsampled ? (swapped ? origH : origW) : w;
+        int finalOrigH = isDownsampled ? (swapped ? origW : origH) : h;
 
         return new DecodedImage
         {
@@ -400,6 +476,9 @@ public static class ImageDecoderService
             Image = bmp,
             PixelWidth = w,
             PixelHeight = h,
+            OriginalPixelWidth = finalOrigW,
+            OriginalPixelHeight = finalOrigH,
+            IsDownsampledPreview = isDownsampled,
             EstimatedMemoryBytes = (long)w * h * 4,
             DecodeTimeMs = sw.Elapsed.TotalMilliseconds,
             DecoderUsed = decoderName
@@ -611,7 +690,7 @@ public static class ImageDecoderService
         return wb;
     }
 
-    private static DecodedImage DecodeFullFromArchive(string virtualPath, string archivePath, string entryName, Stopwatch sw, CancellationToken ct)
+    private static DecodedImage DecodeFullFromArchive(string virtualPath, string archivePath, string entryName, Stopwatch sw, CancellationToken ct, int maxDisplayDimension = 0)
     {
         byte[] bytes = ArchiveImageService.ReadEntryBytes(archivePath, entryName)
                        ?? throw new FileNotFoundException($"압축 파일에서 이미지를 읽을 수 없습니다: {entryName}");
@@ -678,7 +757,23 @@ public static class ImageDecoderService
             try
             {
                 using var ms = new MemoryStream(bytes, writable: false);
-                Bitmap bmp = new Bitmap(ms);
+                bool isDownsampled = false;
+                int origW = 0, origH = 0;
+                Bitmap bmp;
+                if (maxDisplayDimension > 0 && ext is ".jpg" or ".jpeg" or ".jfif" &&
+                    TryReadJpegDimensions(bytes.AsSpan(0, Math.Min(bytes.Length, ExifHeaderReadBytes)), out origW, out origH) &&
+                    Math.Max(origW, origH) > maxDisplayDimension)
+                {
+                    int decodeWidth = origW >= origH
+                        ? maxDisplayDimension
+                        : Math.Max(1, (int)Math.Round(maxDisplayDimension * (double)origW / origH));
+                    bmp = Bitmap.DecodeToWidth(ms, decodeWidth, BitmapInterpolationMode.MediumQuality);
+                    isDownsampled = true;
+                }
+                else
+                {
+                    bmp = new Bitmap(ms);
+                }
                 string decoderName = "Skia (ZIP)";
                 if (orient is >= 2 and <= 8)
                 {
@@ -687,15 +782,21 @@ public static class ImageDecoderService
                     bmp = oriented;
                     decoderName = "Skia (ZIP · AutoOrient)";
                 }
+                if (isDownsampled)
+                    decoderName += " · Fast";
                 sw.Stop();
                 int w = bmp.PixelSize.Width;
                 int h = bmp.PixelSize.Height;
+                bool swapped = orient is >= 5 and <= 8;
                 return new DecodedImage
                 {
                     FullPath = virtualPath,
                     Image = bmp,
                     PixelWidth = w,
                     PixelHeight = h,
+                    OriginalPixelWidth = isDownsampled ? (swapped ? origH : origW) : w,
+                    OriginalPixelHeight = isDownsampled ? (swapped ? origW : origH) : h,
+                    IsDownsampledPreview = isDownsampled,
                     EstimatedMemoryBytes = (long)w * h * 4,
                     DecodeTimeMs = sw.Elapsed.TotalMilliseconds,
                     DecoderUsed = decoderName
@@ -967,7 +1068,7 @@ public static class ImageDecoderService
         return null;
     }
 
-    public static DecodedImage? TryDecodeFullRawEmbedded(string filePath, Stopwatch? sw = null)
+    public static DecodedImage? TryDecodeFullRawEmbedded(string filePath, Stopwatch? sw = null, int maxDisplayDimension = 0)
     {
         sw ??= Stopwatch.StartNew();
         try
@@ -979,8 +1080,26 @@ public static class ImageDecoderService
             if (orient <= 1)
                 orient = GetExifOrientation(jpegBytes);
 
+            int origW = 0, origH = 0;
+            bool isDownsampled = false;
+            Bitmap bmp;
+
             using var ms = new MemoryStream(jpegBytes, writable: false);
-            Bitmap bmp = new Bitmap(ms);
+            if (maxDisplayDimension > 0 &&
+                TryReadJpegDimensions(jpegBytes.AsSpan(0, Math.Min(jpegBytes.Length, ExifHeaderReadBytes)), out origW, out origH) &&
+                Math.Max(origW, origH) > maxDisplayDimension)
+            {
+                int decodeWidth = origW >= origH
+                    ? maxDisplayDimension
+                    : Math.Max(1, (int)Math.Round(maxDisplayDimension * (double)origW / origH));
+                bmp = Bitmap.DecodeToWidth(ms, decodeWidth, BitmapInterpolationMode.MediumQuality);
+                isDownsampled = true;
+            }
+            else
+            {
+                bmp = new Bitmap(ms);
+            }
+
             string decoderName = "RAW Embedded JPEG (Skia)";
             if (orient is >= 2 and <= 8)
             {
@@ -989,16 +1108,22 @@ public static class ImageDecoderService
                 bmp = oriented;
                 decoderName = "RAW Embedded JPEG (Skia · AutoOrient)";
             }
+            if (isDownsampled)
+                decoderName += " · Fast";
 
             sw.Stop();
             int w = bmp.PixelSize.Width;
             int h = bmp.PixelSize.Height;
+            bool swapped = orient is >= 5 and <= 8;
             return new DecodedImage
             {
                 FullPath = filePath,
                 Image = bmp,
                 PixelWidth = w,
                 PixelHeight = h,
+                OriginalPixelWidth = isDownsampled ? (swapped ? origH : origW) : w,
+                OriginalPixelHeight = isDownsampled ? (swapped ? origW : origH) : h,
+                IsDownsampledPreview = isDownsampled,
                 EstimatedMemoryBytes = (long)w * h * 4,
                 DecodeTimeMs = sw.Elapsed.TotalMilliseconds,
                 DecoderUsed = decoderName
@@ -1010,6 +1135,145 @@ public static class ImageDecoderService
         }
     }
 
+    private static byte[]? TryExtractEmbeddedJpegViaTiffOffsets(FileStream fs)
+    {
+        const int headerCap = 256 * 1024;
+        int headerLen = (int)Math.Min(fs.Length, headerCap);
+        if (headerLen < 64) return null;
+
+        byte[] headerBuf = ArrayPool<byte>.Shared.Rent(headerLen);
+        try
+        {
+            fs.Position = 0;
+            int read = 0;
+            while (read < headerLen)
+            {
+                int r = fs.Read(headerBuf, read, headerLen - read);
+                if (r <= 0) break;
+                read += r;
+            }
+            if (read < 16) return null;
+
+            ReadOnlySpan<byte> tiff = headerBuf.AsSpan(0, read);
+            bool le;
+            if (tiff[0] == (byte)'I' && tiff[1] == (byte)'I') le = true;
+            else if (tiff[0] == (byte)'M' && tiff[1] == (byte)'M') le = false;
+            else return null;
+
+            static ushort U16(ReadOnlySpan<byte> s, int o, bool l) => l
+                ? (ushort)(s[o] | (s[o + 1] << 8))
+                : (ushort)((s[o] << 8) | s[o + 1]);
+            static uint U32(ReadOnlySpan<byte> s, int o, bool l) => l
+                ? (uint)(s[o] | (s[o + 1] << 8) | (s[o + 2] << 16) | (s[o + 3] << 24))
+                : (uint)((s[o] << 24) | (s[o + 1] << 16) | (s[o + 2] << 8) | s[o + 3]);
+
+            if (U16(tiff, 2, le) != 42) return null;
+            uint firstIfd = U32(tiff, 4, le);
+            if (firstIfd == 0 || firstIfd + 2 > (uint)read) return null;
+
+            var candidates = new List<(long Offset, int Length)>(4);
+            var queue = new Queue<uint>();
+            var visited = new HashSet<uint>();
+            queue.Enqueue(firstIfd);
+
+            while (queue.Count > 0 && visited.Count < 12)
+            {
+                uint ifd = queue.Dequeue();
+                if (!visited.Add(ifd) || ifd + 2 > (uint)read) continue;
+
+                int off = (int)ifd;
+                int count = U16(tiff, off, le);
+                off += 2;
+                if (count <= 0 || off + count * 12 > read) continue;
+
+                long jpgOff = 0, jpgLen = 0;
+                long stripOff = 0, stripLen = 0;
+                uint compression = 0;
+
+                for (int i = 0; i < count; i++, off += 12)
+                {
+                    ushort tag = U16(tiff, off, le);
+                    ushort type = U16(tiff, off + 2, le);
+                    uint valCount = U32(tiff, off + 4, le);
+                    uint valOrOff = U32(tiff, off + 8, le);
+
+                    if (tag == 0x0103) compression = U16(tiff, off + 8, le); // Compression
+                    else if (tag == 0x0201) jpgOff = valOrOff; // JPEGInterchangeFormat
+                    else if (tag == 0x0202) jpgLen = valOrOff; // JPEGInterchangeFormatLength
+                    else if (tag == 0x0111 && valCount == 1) stripOff = valOrOff; // StripOffsets
+                    else if (tag == 0x0117 && valCount == 1) stripLen = valOrOff; // StripByteCounts
+                    else if (tag == 0x014A && valCount >= 1) // SubIFDs
+                    {
+                        if (valCount == 1)
+                        {
+                            queue.Enqueue(valOrOff);
+                        }
+                        else if (type == 4 && valOrOff + valCount * 4 <= (uint)read)
+                        {
+                            for (int k = 0; k < Math.Min(valCount, 8); k++)
+                                queue.Enqueue(U32(tiff, (int)valOrOff + k * 4, le));
+                        }
+                    }
+                }
+
+                if (jpgLen >= 48 * 1024 && jpgLen <= 24L * 1024 * 1024 &&
+                    jpgOff > 0 && jpgOff + jpgLen <= fs.Length)
+                {
+                    candidates.Add((jpgOff, (int)jpgLen));
+                }
+                if ((compression is 0 or 6 or 7) &&
+                    stripLen >= 48 * 1024 && stripLen <= 24L * 1024 * 1024 &&
+                    stripOff > 0 && stripOff + stripLen <= fs.Length)
+                {
+                    candidates.Add((stripOff, (int)stripLen));
+                }
+
+                if (off + 4 <= read)
+                {
+                    uint nextIfd = U32(tiff, off, le);
+                    if (nextIfd > 0 && nextIfd < (uint)read)
+                        queue.Enqueue(nextIfd);
+                }
+            }
+
+            if (candidates.Count > 0)
+            {
+                candidates.Sort((a, b) => b.Length.CompareTo(a.Length));
+                Span<byte> sig = stackalloc byte[3];
+                foreach (var cand in candidates)
+                {
+                    fs.Seek(cand.Offset, SeekOrigin.Begin);
+                    int sigRead = fs.Read(sig);
+                    if (sigRead == 3 && sig[0] == 0xFF && sig[1] == 0xD8 && sig[2] == 0xFF)
+                    {
+                        byte[] outBytes = new byte[cand.Length];
+                        outBytes[0] = sig[0];
+                        outBytes[1] = sig[1];
+                        outBytes[2] = sig[2];
+                        int got = 3;
+                        while (got < cand.Length)
+                        {
+                            int r = fs.Read(outBytes, got, cand.Length - got);
+                            if (r <= 0) break;
+                            got += r;
+                        }
+                        if (got == cand.Length)
+                            return outBytes;
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Fall through to SIMD scan
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(headerBuf);
+        }
+        return null;
+    }
+
     public static byte[]? ExtractLargestEmbeddedJpeg(string filePath)
     {
         byte[]? rented = null;
@@ -1019,6 +1283,12 @@ public static class ImageDecoderService
                 filePath, FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete, 65536, FileOptions.SequentialScan);
 
+            // Fast path: seek directly to TIFF JPEG preview offset (reads only 2-3MB instead of 24MB!)
+            var seekResult = TryExtractEmbeddedJpegViaTiffOffsets(fs);
+            if (seekResult is not null)
+                return seekResult;
+
+            fs.Position = 0;
             int len = (int)Math.Min(fs.Length, 24L * 1024 * 1024); // Embedded previews reside within first 24MB
             if (len < 64 * 1024) return null;
 

@@ -81,8 +81,8 @@
                         <Border Classes="settingCard">
                             <Grid ColumnDefinitions="*,Auto">
                                 <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0" MaxWidth="540">
-                                    <TextBlock Text="폴더·압축 끝에서 다음 권 자동 이동" FontSize="14" FontWeight="SemiBold"/>
-                                    <TextBlock Text="마지막 페이지에서 다음을 누르면 형제 폴더 또는 다음 .zip/.cbz 권으로 자동 이동합니다." FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                    <TextBlock Text="복수 폴더·만화 시리즈 끝에서 다음 권 자동 이동" FontSize="14" FontWeight="SemiBold"/>
+                                    <TextBlock Text="여러 폴더나 만화 시리즈를 열었을 때 마지막 페이지에서 다음 권으로 자동 이동합니다. (단일 폴더 열기 시에는 이동하지 않음)" FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,0"/>
                                 </StackPanel>
                                 <CheckBox x:Name="ChkAutoAdvanceVolume" Grid.Column="1" VerticalAlignment="Center"/>
                             </Grid>

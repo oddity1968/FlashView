@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.CompilerServices;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 
 namespace FlashView.Models;
@@ -29,6 +30,9 @@ public sealed class ImageEntry : INotifyPropertyChanged
         }
     }
 
+    private static readonly IBrush SelectedBorderBrush = new SolidColorBrush(Color.Parse("#6366F1"));
+    public IBrush SelectionBorderBrush => _isSelected ? SelectedBorderBrush : Brushes.Transparent;
+
     private bool _isSelected;
     public bool IsSelected
     {
@@ -39,6 +43,7 @@ public sealed class ImageEntry : INotifyPropertyChanged
             {
                 _isSelected = value;
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(SelectionBorderBrush));
             }
         }
     }

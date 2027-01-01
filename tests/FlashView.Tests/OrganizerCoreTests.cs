@@ -501,6 +501,23 @@ public sealed class OrganizerCoreTests
             Assert.Equal(200, fullUpper.PixelWidth);
             Assert.Equal(400, fullUpper.PixelHeight);
             Assert.Contains("AutoOrient", fullUpper.DecoderUsed);
+
+            // Verify fast-preview downsampling preserves DisplayOriginalWidth/Height
+            string bigJpg = Path.Combine(workDir, "BIG_SAMPLE.JPG");
+            using (var big = new MagickImage(new MagickColor("#6366F1"), 3600, 2400))
+            {
+                big.Format = MagickFormat.Jpeg;
+                big.Write(bigJpg);
+            }
+            var fastBig = Services.ImageDecoderService.DecodeFull(bigJpg, maxDisplayDimension: 2560);
+            Assert.True(fastBig.IsDownsampledPreview);
+            Assert.True(fastBig.PixelWidth <= 2560);
+            Assert.Equal(3600, fastBig.DisplayOriginalWidth);
+            Assert.Equal(2400, fastBig.DisplayOriginalHeight);
+            var origBig = Services.ImageDecoderService.DecodeFull(bigJpg, maxDisplayDimension: 0);
+            Assert.False(origBig.IsDownsampledPreview);
+            Assert.Equal(3600, origBig.PixelWidth);
+            Assert.Equal(2400, origBig.PixelHeight);
         }
         finally
         {

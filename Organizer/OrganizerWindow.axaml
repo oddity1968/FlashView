@@ -210,6 +210,8 @@
                                  SizeChanged="ExploreGridList_SizeChanged">
                             <ListBox.Styles>
                                 <Style Selector="ListBoxItem">
+                                    <Setter Property="Focusable" Value="False"/>
+                                    <Setter Property="FocusAdorner" Value="{x:Null}"/>
                                     <Setter Property="Padding" Value="2"/>
                                     <Setter Property="Background" Value="Transparent"/>
                                 </Style>
@@ -575,7 +577,7 @@
                             </Button>
                             <Border Width="1" Background="{DynamicResource BorderSubtle}" Margin="3,2"/>
                             <TextBox x:Name="TxtCullQuickTag" Width="108" Watermark="+ 태그 Enter" FontSize="11.5" KeyDown="TxtCullQuickTag_KeyDown"/>
-                            <Button Classes="secondaryBtn" Content="100%" Padding="8,5" FontSize="11.5" ToolTip.Tip="초점 확대 토글 (Space / 마우스 휠)" Click="BtnCullZoomToggle_Click"/>
+                            <Button Classes="secondaryBtn" Content="100%" Padding="8,5" FontSize="11.5" ToolTip.Tip="초점 확대 토글 (Space / Ctrl·Shift+휠 / 더블클릭)" Click="BtnCullZoomToggle_Click"/>
                             <Button Classes="secondaryBtn" Content="💾 XMP" Padding="8,5" FontSize="11.5"
                                     ToolTip.Tip="별점·채택·라벨·태그를 Lightroom/Bridge 호환 .xmp 사이드카 파일로 저장"
                                     Click="BtnExportXmp_Click"/>
@@ -592,7 +594,8 @@
                             PointerMoved="CullViewport_PointerMoved"
                             PointerReleased="CullViewport_PointerReleased"
                             PointerWheelChanged="CullViewport_PointerWheelChanged">
-                        <Image x:Name="ImgCullPreview" Stretch="Uniform" RenderTransformOrigin="0.5,0.5"/>
+                        <Image x:Name="ImgCullPreview" Stretch="Uniform" RenderTransformOrigin="0.5,0.5"
+                               RenderOptions.BitmapInterpolationMode="HighQuality"/>
                     </Border>
 
                     <!-- Floating Status HUD -->
@@ -602,7 +605,7 @@
                         <StackPanel Spacing="3">
                             <TextBlock x:Name="TxtCullStatusBadge" Text="대기" FontSize="14" FontWeight="Bold" Foreground="#F2F2F7"/>
                             <TextBlock x:Name="TxtCullTagsLine" Text="" FontSize="11.5" Foreground="#93C5FD" IsVisible="False"/>
-                            <TextBlock x:Name="TxtCullTechHud" Text="키보드: ←/→ 이동 · P 채택 · X 제외 · U 보류 · 0~5 별점 · 6~9 라벨 · Space/휠 초점 확대"
+                            <TextBlock x:Name="TxtCullTechHud" Text="이동: ←/→ · 마우스 휠 · P 채택 · X 제외 · U 보류 · 0~5 별점 · 6~9 라벨 · 확대: Space / Ctrl·Shift+휠 / 더블클릭"
                                        FontSize="11.5" Foreground="#A1A1B5"/>
                         </StackPanel>
                     </Border>
@@ -612,19 +615,50 @@
                 <Border Grid.Row="2" Background="{DynamicResource BgPanel}"
                         BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="8,6">
                     <ListBox x:Name="CullFilmstripList" Background="Transparent" BorderThickness="0"
+                             SelectionMode="Single" Focusable="False"
                              ScrollViewer.HorizontalScrollBarVisibility="Auto"
                              ScrollViewer.VerticalScrollBarVisibility="Disabled"
                              SelectionChanged="CullFilmstripList_SelectionChanged">
+                        <ListBox.Styles>
+                            <Style Selector="ListBoxItem">
+                                <Setter Property="Focusable" Value="False"/>
+                                <Setter Property="FocusAdorner" Value="{x:Null}"/>
+                                <Setter Property="Padding" Value="2"/>
+                                <Setter Property="Margin" Value="0"/>
+                                <Setter Property="Background" Value="Transparent"/>
+                                <Setter Property="CornerRadius" Value="6"/>
+                            </Style>
+                            <Style Selector="ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+                                <Setter Property="Background" Value="Transparent"/>
+                            </Style>
+                            <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+                                <Setter Property="Background" Value="{DynamicResource BgPanelHover}"/>
+                            </Style>
+                            <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+                                <Setter Property="Background" Value="Transparent"/>
+                            </Style>
+                            <Style Selector="ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+                                <Setter Property="Background" Value="Transparent"/>
+                            </Style>
+                            <Style Selector="ListBoxItem:selected:focus /template/ ContentPresenter#PART_ContentPresenter">
+                                <Setter Property="Background" Value="Transparent"/>
+                            </Style>
+                            <Style Selector="ListBoxItem:selected:focus:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+                                <Setter Property="Background" Value="Transparent"/>
+                            </Style>
+                        </ListBox.Styles>
                         <ListBox.ItemsPanel>
                             <ItemsPanelTemplate>
-                                <StackPanel Orientation="Horizontal"/>
+                                <VirtualizingStackPanel Orientation="Horizontal"/>
                             </ItemsPanelTemplate>
                         </ListBox.ItemsPanel>
                         <ListBox.ItemTemplate>
                             <DataTemplate>
-                                <Border Width="96" Height="98" Margin="2" CornerRadius="5"
-                                        Background="{DynamicResource BgCanvas}" BorderBrush="{DynamicResource BorderSubtle}"
-                                        BorderThickness="1" Padding="3" AttachedToVisualTree="ItemCard_Attached">
+                                <Border Width="96" Height="98" Margin="0" CornerRadius="5"
+                                        Background="{DynamicResource BgCanvas}" BorderBrush="{Binding CullSelectionBorderBrush}"
+                                        BorderThickness="2" Padding="3"
+                                        AttachedToVisualTree="ItemCard_Attached"
+                                        DataContextChanged="ItemCard_DataContextChanged">
                                     <Grid RowDefinitions="*,Auto">
                                         <Grid Grid.Row="0">
                                             <Border Background="#111218" CornerRadius="3" ClipToBounds="True">

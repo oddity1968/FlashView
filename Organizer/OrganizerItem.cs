@@ -346,6 +346,23 @@ public sealed class OrganizerItem : INotifyPropertyChanged
         }
     }
 
+    private bool _isCullSelected;
+    public bool IsCullSelected
+    {
+        get => _isCullSelected;
+        set
+        {
+            if (_isCullSelected != value)
+            {
+                _isCullSelected = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(CullSelectionBorderBrush));
+            }
+        }
+    }
+
+    public string CullSelectionBorderBrush => _isCullSelected ? "#6366F1" : "#262E3D";
+
     public void NotifyMetadataChanged()
     {
         OnPropertyChanged(nameof(TagsSummary));

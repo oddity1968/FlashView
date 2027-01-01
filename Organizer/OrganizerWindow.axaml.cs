@@ -63,6 +63,16 @@ public partial class OrganizerWindow : Window
     private double _cullDragPanStartX;
     private double _cullDragPanStartY;
     private CancellationTokenSource? _cullLoadCts;
+    private CancellationTokenSource? _cullUpgradeCts;
+    private readonly ImageCacheService _cullImageCache = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _thumbPending = new(StringComparer.OrdinalIgnoreCase);
+    private readonly SemaphoreSlim _thumbGate = new(3, 3);
+    private bool _isCullNavBusy;
+    private int _pendingCullDelta;
+    private int _cullLastDirection = 1;
+    private bool _suppressCullSelectionChanged;
+    private DecodedImage? _currentCullDecoded;
+    private OrganizerItem? _lastSelectedCullItem;
 
     // High-speed preview LRU cache (up to 40 decoded 1400-1920px bitmaps) so burst/RAW switching is instantaneous
     private const int PreviewCacheCapacity = 40;
@@ -94,6 +104,7 @@ public partial class OrganizerWindow : Window
         _openInMainViewer = openInMainViewer;
         _settings = settings?.Clone() ?? SettingsService.Load();
         _settings.EnsureAllShortcutsExist();
+        _cullImageCache.Configure(_settings.CacheMemoryLimitMB, _settings.PrefetchCount);
 
         // Populate Organize presets (built-in + persisted user custom presets)
         ReloadPresetDropdowns();
@@ -113,6 +124,9 @@ public partial class OrganizerWindow : Window
             _scanCts?.Cancel();
             _compareLoadCts?.Cancel();
             _cullLoadCts?.Cancel();
+            _cullUpgradeCts?.Cancel();
+            _cullImageCache.Dispose();
+            _thumbGate.Dispose();
             _cacheDb.Dispose();
         };
     }
@@ -121,6 +135,7 @@ public partial class OrganizerWindow : Window
     {
         _settings = settings.Clone();
         _settings.EnsureAllShortcutsExist();
+        _cullImageCache.Configure(_settings.CacheMemoryLimitMB, _settings.PrefetchCount);
         UpdateShortcutHints();
     }
 
@@ -267,8 +282,8 @@ public partial class OrganizerWindow : Window
 
         if (_activeMode == OrganizerViewMode.Cull && _exploreFiltered.Count > 0)
         {
-            if (_settings.Matches(ShortcutActions.OrgNextPhoto, key, mods)) { MoveCullIndex(+1); e.Handled = true; return; }
-            if (_settings.Matches(ShortcutActions.OrgPrevPhoto, key, mods)) { MoveCullIndex(-1); e.Handled = true; return; }
+            if (_settings.Matches(ShortcutActions.OrgNextPhoto, key, mods)) { _ = NavigateCullAsync(+1); e.Handled = true; return; }
+            if (_settings.Matches(ShortcutActions.OrgPrevPhoto, key, mods)) { _ = NavigateCullAsync(-1); e.Handled = true; return; }
             if (_settings.Matches(ShortcutActions.OrgPick, key, mods)) { ApplyCullPick(PickStatus.Pick, advance: true); e.Handled = true; return; }
             if (_settings.Matches(ShortcutActions.OrgReject, key, mods)) { ApplyCullPick(PickStatus.Reject, advance: true); e.Handled = true; return; }
             if (_settings.Matches(ShortcutActions.OrgUnflag, key, mods)) { ApplyCullPick(PickStatus.Unflagged, advance: false); e.Handled = true; return; }
@@ -388,6 +403,11 @@ public partial class OrganizerWindow : Window
         _scanCts?.Dispose();
         var cts = new CancellationTokenSource();
         _scanCts = cts;
+        _cullImageCache.Clear();
+        _thumbPending.Clear();
+        _lastSelectedCullItem = null;
+        _currentCullDecoded = null;
+        _pendingCullDelta = 0;
         _scannedFolder = validFolders[0];
         SetSuggestedViewerFolder(_suggestedViewerFolder);
 
@@ -586,18 +606,50 @@ public partial class OrganizerWindow : Window
 
     private void ItemCard_Attached(object? sender, VisualTreeAttachmentEventArgs e)
     {
-        if (sender is Control ctrl && ctrl.DataContext is OrganizerItem item && item.Thumbnail is null && !item.IsCorrupt)
+        if (sender is Control ctrl && ctrl.DataContext is OrganizerItem item)
+            RequestCardThumbnail(item);
+    }
+
+    private void ItemCard_DataContextChanged(object? sender, EventArgs e)
+    {
+        if (sender is Control ctrl && ctrl.DataContext is OrganizerItem item)
+            RequestCardThumbnail(item);
+    }
+
+    private void RequestCardThumbnail(OrganizerItem item)
+    {
+        if (item.Thumbnail is not null || item.IsCorrupt) return;
+        if (!_thumbPending.TryAdd(item.Path, 0)) return;
+
+        _ = Task.Run(async () =>
         {
-            _ = Task.Run(() =>
+            bool acquired = false;
+            try
             {
+                await _thumbGate.WaitAsync().ConfigureAwait(false);
+                acquired = true;
+                if (item.Thumbnail is not null || item.IsCorrupt) return;
+
                 Bitmap? bmp = item.IsImageOrRaw
-                    ? ImageDecoderService.DecodeThumbnail(item.Path, 220)
-                    : AiModuleManager.TryExtractVideoThumbnail(item.Path, 220);
+                    ? ImageDecoderService.DecodeThumbnail(item.Path, 180)
+                    : AiModuleManager.TryExtractVideoThumbnail(item.Path, 180);
 
                 if (bmp is not null)
                     Dispatcher.UIThread.Post(() => item.Thumbnail = bmp, DispatcherPriority.Background);
-            });
-        }
+            }
+            catch
+            {
+                // Ignore disposed gate or decode failure
+            }
+            finally
+            {
+                if (acquired)
+                {
+                    try { _thumbGate.Release(); } catch { }
+                }
+                _thumbPending.TryRemove(item.Path, out _);
+            }
+        });
     }
 
     private async void ExploreCard_PointerPressed(object? sender, PointerPressedEventArgs e)
@@ -1026,10 +1078,21 @@ public partial class OrganizerWindow : Window
 
     private void SyncCullView()
     {
+        if (_lastSelectedCullItem is not null)
+        {
+            _lastSelectedCullItem.IsCullSelected = false;
+            _lastSelectedCullItem = null;
+        }
+
+        _pendingCullDelta = 0;
+        _suppressCullSelectionChanged = true;
         CullFilmstripList.ItemsSource = _exploreFiltered;
+        _suppressCullSelectionChanged = false;
+
         if (_exploreFiltered.Count == 0)
         {
             _cullIndex = -1;
+            _currentCullDecoded = null;
             ImgCullPreview.Source = null;
             TxtCullIndex.Text = "0 / 0";
             TxtCullFileInfo.Text = "선별할 사진이 없습니다.";
@@ -1044,32 +1107,76 @@ public partial class OrganizerWindow : Window
             _cullIndex = firstValid >= 0 ? firstValid : 0;
         }
 
-        CullFilmstripList.SelectedIndex = _cullIndex;
-        LoadCullCurrent();
+        _ = ShowCullAtAsync(_cullIndex);
     }
 
     private void CullFilmstripList_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
+        if (_suppressCullSelectionChanged) return;
+        _pendingCullDelta = 0;
         if (CullFilmstripList.SelectedIndex >= 0 && CullFilmstripList.SelectedIndex != _cullIndex)
+            _ = ShowCullAtAsync(CullFilmstripList.SelectedIndex);
+    }
+
+    private async Task NavigateCullAsync(int delta)
+    {
+        if (_exploreFiltered.Count == 0) return;
+
+        // BandiView-style render-gated navigation: wait until the current photo is actually painted
+        // before advancing on held-down keys or rapid wheel ticks.
+        if (_isCullNavBusy)
         {
-            _cullIndex = CullFilmstripList.SelectedIndex;
-            LoadCullCurrent();
+            _pendingCullDelta = Math.Sign(delta);
+            return;
+        }
+
+        _isCullNavBusy = true;
+        try
+        {
+            int currentDelta = delta;
+            while (true)
+            {
+                _pendingCullDelta = 0;
+                int next = Math.Clamp(_cullIndex + currentDelta, 0, _exploreFiltered.Count - 1);
+                if (next != _cullIndex)
+                    await ShowCullAtAsync(next);
+
+                var rendered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                Dispatcher.UIThread.Post(() => rendered.TrySetResult(), DispatcherPriority.Render);
+                await rendered.Task;
+
+                if (_pendingCullDelta == 0) break;
+                currentDelta = _pendingCullDelta;
+            }
+        }
+        finally
+        {
+            _isCullNavBusy = false;
         }
     }
 
-    private void MoveCullIndex(int delta)
+    private async Task ShowCullAtAsync(int index)
     {
-        if (_exploreFiltered.Count == 0) return;
-        _cullIndex = Math.Clamp(_cullIndex + delta, 0, _exploreFiltered.Count - 1);
-        CullFilmstripList.SelectedIndex = _cullIndex;
-        CullFilmstripList.ScrollIntoView(_exploreFiltered[_cullIndex]);
-        LoadCullCurrent();
-    }
+        if (index < 0 || index >= _exploreFiltered.Count) return;
 
-    private void LoadCullCurrent()
-    {
-        if (_cullIndex < 0 || _cullIndex >= _exploreFiltered.Count) return;
-        var item = _exploreFiltered[_cullIndex];
+        _cullLastDirection = index >= _cullIndex ? 1 : -1;
+        if (_lastSelectedCullItem is not null)
+            _lastSelectedCullItem.IsCullSelected = false;
+
+        var item = _exploreFiltered[index];
+        item.IsCullSelected = true;
+        _lastSelectedCullItem = item;
+        _cullIndex = index;
+
+        _suppressCullSelectionChanged = true;
+        CullFilmstripList.SelectedIndex = index;
+        _suppressCullSelectionChanged = false;
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_cullIndex == index && _activeMode == OrganizerViewMode.Cull)
+                CullFilmstripList.ScrollIntoView(item);
+        }, DispatcherPriority.Background);
 
         _cullZoom = 1.0;
         _cullPanX = 0;
@@ -1085,44 +1192,116 @@ public partial class OrganizerWindow : Window
         _cullLoadCts?.Dispose();
         var cts = new CancellationTokenSource();
         _cullLoadCts = cts;
+        var ct = cts.Token;
 
-        var cached = item.IsImageOrRaw ? TryGetCachedPreview(item.Path) : null;
-        if (cached is not null)
-        {
-            ImgCullPreview.Source = cached;
-        }
-        else if (item.Thumbnail is not null)
-        {
-            ImgCullPreview.Source = item.Thumbnail;
-        }
+        _cullUpgradeCts?.Cancel();
+        _cullUpgradeCts?.Dispose();
+        _cullUpgradeCts = null;
 
-        // Prefetch next 2 & prev 1 images in background for 0ms keyboard culling
         if (item.IsImageOrRaw)
         {
-            var neighbors = new List<string>(3);
-            for (int off = 1; off <= 2; off++)
-                if (_cullIndex + off < _exploreFiltered.Count && _exploreFiltered[_cullIndex + off].IsImageOrRaw)
-                    neighbors.Add(_exploreFiltered[_cullIndex + off].Path);
-            if (_cullIndex - 1 >= 0 && _exploreFiltered[_cullIndex - 1].IsImageOrRaw)
-                neighbors.Add(_exploreFiltered[_cullIndex - 1].Path);
-            PrefetchPreviewsInBackground(neighbors, 1600);
+            if (_cullImageCache.TryGetCached(item.Path, out var cached) && cached is not null)
+            {
+                _currentCullDecoded = cached;
+                ImgCullPreview.Source = cached.Image;
+                PrefetchCullNeighbors(index);
+                return;
+            }
+
+            // Thumbnail-First for instant feedback while fast preview decodes
+            if (item.Thumbnail is not null)
+                ImgCullPreview.Source = item.Thumbnail;
+
+            try
+            {
+                var decoded = await _cullImageCache.GetOrDecodeAsync(item.Path, ct, preferFastPreview: true);
+                if (ct.IsCancellationRequested || _cullIndex != index) return;
+
+                _currentCullDecoded = decoded;
+                ImgCullPreview.Source = decoded.Image;
+                PrefetchCullNeighbors(index);
+            }
+            catch (OperationCanceledException)
+            {
+                // Ignored when navigating quickly
+            }
+            catch
+            {
+                if (!ct.IsCancellationRequested && _cullIndex == index && item.Thumbnail is not null)
+                    ImgCullPreview.Source = item.Thumbnail;
+            }
+        }
+        else
+        {
+            _currentCullDecoded = null;
+            if (item.Thumbnail is not null)
+                ImgCullPreview.Source = item.Thumbnail;
+
+            try
+            {
+                Bitmap? bmp = await Task.Run(() => AiModuleManager.TryExtractVideoThumbnail(item.Path, 960), ct);
+                if (!ct.IsCancellationRequested && _cullIndex == index && bmp is not null)
+                    ImgCullPreview.Source = bmp;
+            }
+            catch (OperationCanceledException)
+            {
+                // Ignored
+            }
+        }
+    }
+
+    private void PrefetchCullNeighbors(int index)
+    {
+        if (_exploreFiltered.Count <= 1 || index < 0 || index >= _exploreFiltered.Count) return;
+
+        int windowStart = Math.Max(0, index - 8);
+        int windowEnd = Math.Min(_exploreFiltered.Count - 1, index + 8);
+        var imagePaths = new List<string>(windowEnd - windowStart + 1);
+        int mappedIndex = -1;
+
+        for (int i = windowStart; i <= windowEnd; i++)
+        {
+            var it = _exploreFiltered[i];
+            if (!it.IsImageOrRaw) continue;
+            if (i == index) mappedIndex = imagePaths.Count;
+            imagePaths.Add(it.Path);
         }
 
-        if (cached is not null) return;
+        if (mappedIndex >= 0 && imagePaths.Count > 1)
+            _cullImageCache.PrefetchPaths(imagePaths, mappedIndex, _cullLastDirection, preferFastPreview: true);
+    }
 
-        _ = Task.Run(() =>
+    private async void UpgradeCullToFullResAsync()
+    {
+        if (_cullZoom <= 1.05 || _cullIndex < 0 || _cullIndex >= _exploreFiltered.Count) return;
+        if (_currentCullDecoded is not { IsDownsampledPreview: true }) return;
+
+        var item = _exploreFiltered[_cullIndex];
+        if (!item.IsImageOrRaw) return;
+        int targetIndex = _cullIndex;
+        string targetPath = item.Path;
+
+        _cullUpgradeCts?.Cancel();
+        _cullUpgradeCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _cullUpgradeCts = cts;
+        var ct = cts.Token;
+
+        try
         {
-            Bitmap? bmp = item.IsImageOrRaw
-                ? GetOrDecodePreview(item.Path, 1600, cts.Token)
-                : AiModuleManager.TryExtractVideoThumbnail(item.Path, 960);
-
-            if (cts.IsCancellationRequested) return;
-            Dispatcher.UIThread.Post(() =>
-            {
-                if (!cts.IsCancellationRequested && bmp is not null)
-                    ImgCullPreview.Source = bmp;
-            });
-        }, cts.Token);
+            var full = await _cullImageCache.GetOrDecodeAsync(targetPath, ct, preferFastPreview: false);
+            if (ct.IsCancellationRequested || _cullIndex != targetIndex || _cullZoom <= 1.05) return;
+            _currentCullDecoded = full;
+            ImgCullPreview.Source = full.Image;
+        }
+        catch (OperationCanceledException)
+        {
+            // Ignored
+        }
+        catch
+        {
+            // Keep preview on failure
+        }
     }
 
     private void UpdateCullStatusHud(OrganizerItem item)
@@ -1162,7 +1341,7 @@ public partial class OrganizerWindow : Window
         _cacheDb.SaveCullMetadata(item);
         UpdateCullStatusHud(item);
         if (advance && _cullIndex < _exploreFiltered.Count - 1)
-            MoveCullIndex(+1);
+            _ = NavigateCullAsync(+1);
     }
 
     private void ApplyCullRating(int stars)
@@ -1227,6 +1406,8 @@ public partial class OrganizerWindow : Window
         _cullPanX = 0;
         _cullPanY = 0;
         ApplyCullTransform();
+        if (_cullZoom > 1.05)
+            UpgradeCullToFullResAsync();
     }
 
     private void ApplyCullTransform()
@@ -1239,16 +1420,30 @@ public partial class OrganizerWindow : Window
 
     private void CullViewport_PointerWheelChanged(object? sender, PointerWheelEventArgs e)
     {
+        bool zoomModifier = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        if (!zoomModifier)
+        {
+            if (e.Delta.Y > 0) _ = NavigateCullAsync(-1);
+            else if (e.Delta.Y < 0) _ = NavigateCullAsync(+1);
+            e.Handled = true;
+            return;
+        }
+
         double factor = e.Delta.Y > 0 ? 1.25 : 0.8;
         _cullZoom = Math.Clamp(_cullZoom * factor, 1.0, 6.0);
         if (_cullZoom <= 1.01) { _cullPanX = 0; _cullPanY = 0; }
         ApplyCullTransform();
+        if (_cullZoom > 1.05)
+            UpgradeCullToFullResAsync();
         e.Handled = true;
     }
 
     private void CullViewport_PointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        var props = e.GetCurrentPoint(this).Properties;
+        if (props.IsXButton1Pressed) { _ = NavigateCullAsync(-1); e.Handled = true; return; }
+        if (props.IsXButton2Pressed) { _ = NavigateCullAsync(+1); e.Handled = true; return; }
+        if (!props.IsLeftButtonPressed) return;
         if (e.ClickCount == 2) { ToggleCullZoom(); return; }
         if (_cullZoom <= 1.01) return;
         _cullDragging = true;

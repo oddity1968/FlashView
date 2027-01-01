@@ -1,5 +1,6 @@
 using System.IO;
 using FlashView.Models;
+using ImageMagick;
 using MetadataExtractor;
 using MetadataExtractor.Formats.Exif;
 
@@ -60,8 +61,10 @@ public static class ExifService
         info.BasicRows.Add(new ExifRow { Label = "파일명", Value = entry.FileName });
         if (decoded is not null)
         {
-            double mp = (decoded.PixelWidth * (double)decoded.PixelHeight) / 1_000_000.0;
-            info.BasicRows.Add(new ExifRow { Label = "해상도", Value = $"{decoded.PixelWidth} × {decoded.PixelHeight} ({mp:F1} MP)" });
+            int ow = decoded.DisplayOriginalWidth;
+            int oh = decoded.DisplayOriginalHeight;
+            double mp = (ow * (double)oh) / 1_000_000.0;
+            info.BasicRows.Add(new ExifRow { Label = "해상도", Value = $"{ow} × {oh} ({mp:F1} MP)" });
             info.BasicRows.Add(new ExifRow { Label = "디코딩 속도", Value = $"{decoded.DecodeTimeMs:F1} ms ({decoded.DecoderUsed})" });
         }
         info.BasicRows.Add(new ExifRow { Label = "파일 크기", Value = FormatFileSize(entry.FileSize) });
@@ -188,6 +191,53 @@ public static class ExifService
         catch
         {
             // Some formats (BMP, TGA, etc.) do not contain EXIF metadata
+        }
+
+        // Final fallback via MagickImage.Ping().GetExifProfile() for Sony A7M4 v5.01 ARW etc.
+        if (info.CameraRows.Count <= 2 && !entry.IsArchiveEntry)
+        {
+            try
+            {
+                using var ping = new MagickImage();
+                ping.Ping(entry.FullPath);
+                var profile = ping.GetExifProfile();
+                if (profile is not null)
+                {
+                    void AddMagickString(List<ExifRow> list, string label, ExifTag<string> tag)
+                    {
+                        if (list.Any(r => r.Label == label)) return;
+                        var v = profile.GetValue(tag)?.Value;
+                        AddIfNotEmpty(list, label, v);
+                    }
+                    void AddMagickRational(List<ExifRow> list, string label, ExifTag<ImageMagick.Rational> tag, Func<ImageMagick.Rational, string> fmt)
+                    {
+                        if (list.Any(r => r.Label == label)) return;
+                        var v = profile.GetValue(tag)?.Value;
+                        if (v is { Denominator: > 0 })
+                            AddIfNotEmpty(list, label, fmt(v.Value));
+                    }
+
+                    AddMagickString(info.CameraRows, "제조사", ExifTag.Make);
+                    AddMagickString(info.CameraRows, "카메라", ExifTag.Model);
+                    AddMagickString(info.CameraRows, "렌즈", ExifTag.LensModel);
+                    AddMagickRational(info.CameraRows, "초점 거리", ExifTag.FocalLength, r => $"{r.ToDouble():0.#} mm");
+                    AddMagickRational(info.CameraRows, "조리개", ExifTag.FNumber, r => $"f/{r.ToDouble():0.#}");
+                    AddMagickRational(info.CameraRows, "셔터 속도", ExifTag.ExposureTime, r =>
+                        r.ToDouble() >= 1.0 ? $"{r.ToDouble():0.##} sec" : $"1/{Math.Round(1.0 / Math.Max(0.00001, r.ToDouble()))} sec");
+                    if (!info.CameraRows.Any(r => r.Label == "ISO"))
+                    {
+                        var isoArr = profile.GetValue(ExifTag.ISOSpeedRatings)?.Value;
+                        if (isoArr is { Length: > 0 })
+                            AddIfNotEmpty(info.CameraRows, "ISO", isoArr[0].ToString());
+                    }
+                    AddMagickString(info.CameraRows, "촬영 일시", ExifTag.DateTimeOriginal);
+                    AddMagickString(info.ExtraRows, "소프트웨어", ExifTag.Software);
+                }
+            }
+            catch
+            {
+                // Ignore Magick EXIF fallback errors
+            }
         }
 
         return info;
