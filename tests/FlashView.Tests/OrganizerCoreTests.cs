@@ -452,11 +452,15 @@ public sealed class OrganizerCoreTests
             if (_avaloniaInitialized) return;
             if (Avalonia.Application.Current is null)
             {
+                _avaloniaInitialized = true;
                 Avalonia.AppBuilderDesktopExtensions.UsePlatformDetect(
                         Avalonia.AppBuilder.Configure<FlashView.App>())
                     .SetupWithoutStarting();
             }
-            _avaloniaInitialized = true;
+            else
+            {
+                _avaloniaInitialized = true;
+            }
         }
     }
 

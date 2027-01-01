@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        os: [windows-latest, macos-15, ubuntu-latest]
 
     runs-on: ${{ matrix.os }}
     steps:
@@ -36,7 +36,15 @@ jobs:
       - name: Build solution (Release)
         run: dotnet build FlashView.sln -c Release --no-restore
 
+      - name: Run automated tests (Linux headless Xvfb)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libfontconfig1 libice6 libsm6 libx11-6
+          xvfb-run -a dotnet test tests/FlashView.Tests/FlashView.Tests.csproj -c Release --no-build --verbosity normal
+
       - name: Run automated tests
+        if: runner.os != 'Linux'
         run: dotnet test tests/FlashView.Tests/FlashView.Tests.csproj -c Release --no-build --verbosity normal
 
   dev-snapshot-win:
