@@ -36,15 +36,24 @@ public static class PhotoScanner
 
     private const int PartialChunkSize = 65536; // 64KB head + 64KB tail
 
-    public static async Task<(List<OrganizerItem> Items, ScanSummary Summary)> ScanAsync(
+    public static Task<(List<OrganizerItem> Items, ScanSummary Summary)> ScanAsync(
         string sourceFolder,
+        OrganizerCacheDb? cacheDb = null,
+        string? referenceFolder = null,
+        IProgress<ScanProgress>? progress = null,
+        CancellationToken ct = default)
+        => ScanAsync([sourceFolder], cacheDb, referenceFolder, progress, ct);
+
+    public static async Task<(List<OrganizerItem> Items, ScanSummary Summary)> ScanAsync(
+        IReadOnlyList<string> sourceFolders,
         OrganizerCacheDb? cacheDb = null,
         string? referenceFolder = null,
         IProgress<ScanProgress>? progress = null,
         CancellationToken ct = default)
     {
         var sw = Stopwatch.StartNew();
-        if (!Directory.Exists(sourceFolder))
+        var normalizedRoots = NormalizeRootFolders(sourceFolders);
+        if (normalizedRoots.Count == 0)
             return ([], new ScanSummary());
 
         string? normRefFolder = string.IsNullOrWhiteSpace(referenceFolder)
@@ -61,7 +70,19 @@ public static class PhotoScanner
         };
 
         var allPaths = await Task.Run(() =>
-            Directory.EnumerateFiles(sourceFolder, "*", enumOpts).ToList(), ct).ConfigureAwait(false);
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var list = new List<string>();
+            foreach (string root in normalizedRoots)
+            {
+                foreach (string p in Directory.EnumerateFiles(root, "*", enumOpts))
+                {
+                    if (seen.Add(p))
+                        list.Add(p);
+                }
+            }
+            return list;
+        }, ct).ConfigureAwait(false);
 
         // Separate media files from .xmp sidecars
         var mediaFiles = new List<string>(allPaths.Count);
@@ -76,13 +97,21 @@ public static class PhotoScanner
                 mediaFiles.Add(p);
         }
 
-        // Load cache, user culling metadata, and cached AI results once
-        var cachedMap = cacheDb?.LoadAllUnderFolder(sourceFolder)
-                        ?? new Dictionary<string, CachedFileRecord>(StringComparer.OrdinalIgnoreCase);
+        // Load cache, user culling metadata, and cached AI results once across all selected folders
+        var cachedMap = new Dictionary<string, CachedFileRecord>(StringComparer.OrdinalIgnoreCase);
+        var aiCacheMap = new Dictionary<string, CachedAiRecord>(StringComparer.OrdinalIgnoreCase);
+        if (cacheDb is not null)
+        {
+            foreach (string root in normalizedRoots)
+            {
+                foreach (var kv in cacheDb.LoadAllUnderFolder(root))
+                    cachedMap[kv.Key] = kv.Value;
+                foreach (var kv in cacheDb.LoadAllAiCacheUnderFolder(root))
+                    aiCacheMap[kv.Key] = kv.Value;
+            }
+        }
         var cullMap = cacheDb?.LoadAllCullMetadata()
                       ?? new Dictionary<string, CullMetadataRecord>(StringComparer.OrdinalIgnoreCase);
-        var aiCacheMap = cacheDb?.LoadAllAiCacheUnderFolder(sourceFolder)
-                         ?? new Dictionary<string, CachedAiRecord>(StringComparer.OrdinalIgnoreCase);
 
         int total = mediaFiles.Count;
         int scanned = 0;
@@ -193,7 +222,7 @@ public static class PhotoScanner
 
         if (AiModuleManager.IsLocalAiReady)
         {
-            await AiModuleManager.RunBatchAiAnalysisAsync(items, sourceFolder, cacheDb, progress, ct).ConfigureAwait(false);
+            await AiModuleManager.RunBatchAiAnalysisAsync(items, normalizedRoots[0], cacheDb, progress, ct).ConfigureAwait(false);
         }
 
         // Deterministic sort: TakenAt desc (newest first for timeline) or asc; keep TakenAt asc for stable rep ordering
@@ -662,4 +691,24 @@ public static class PhotoScanner
         FocusScore: it.FocusScore,
         BrightnessMean: it.BrightnessMean,
         ExposureIssue: it.ExposureIssue);
+
+    internal static List<string> NormalizeRootFolders(IReadOnlyList<string> sourceFolders)
+    {
+        var distinct = sourceFolders
+            .Where(p => !string.IsNullOrWhiteSpace(p) && Directory.Exists(p))
+            .Select(p => Path.GetFullPath(p).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(p => p.Length)
+            .ToList();
+
+        var roots = new List<string>(distinct.Count);
+        foreach (string candidate in distinct)
+        {
+            bool coveredByParent = roots.Any(parent =>
+                candidate.StartsWith(parent + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+            if (!coveredByParent)
+                roots.Add(candidate);
+        }
+        return roots;
+    }
 }

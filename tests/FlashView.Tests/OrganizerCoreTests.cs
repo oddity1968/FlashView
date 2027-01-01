@@ -425,4 +425,92 @@ public sealed class OrganizerCoreTests
             try { Directory.Delete(workDir, recursive: true); } catch { }
         }
     }
+
+    private static readonly object _avaloniaLock = new();
+    private static bool _avaloniaInitialized;
+
+    private static void EnsureAvaloniaInitialized()
+    {
+        if (_avaloniaInitialized) return;
+        lock (_avaloniaLock)
+        {
+            if (_avaloniaInitialized) return;
+            if (Avalonia.Application.Current is null)
+            {
+                Avalonia.AppBuilderDesktopExtensions.UsePlatformDetect(
+                        Avalonia.AppBuilder.Configure<FlashView.App>())
+                    .SetupWithoutStarting();
+            }
+            _avaloniaInitialized = true;
+        }
+    }
+
+    [Fact]
+    public void DecodeThumbnail_RespectsExifOrientation_ForPortraitJpeg()
+    {
+        EnsureAvaloniaInitialized();
+        string workDir = Path.Combine(Path.GetTempPath(), $"FlashView_Orient_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(workDir);
+        try
+        {
+            // Stored pixels are 400x200 (landscape), EXIF Orientation=6 (90° CW -> portrait 200x400)
+            string rotatedJpg = Path.Combine(workDir, "portrait_exif6.jpg");
+            using (var img = new MagickImage(new MagickColor("#0EA5E9"), 400, 200))
+            {
+                var exif = new ExifProfile();
+                exif.SetValue(ExifTag.Orientation, (ushort)6); // RightTop (90° CW)
+                img.SetProfile(exif);
+                img.Orientation = OrientationType.RightTop;
+                img.Format = MagickFormat.Jpeg;
+                img.Write(rotatedJpg);
+            }
+
+            using var thumb = Services.ImageDecoderService.DecodeThumbnail(rotatedJpg, 200);
+            Assert.NotNull(thumb);
+            Assert.True(thumb!.PixelSize.Height > thumb.PixelSize.Width,
+                $"Expected portrait thumbnail (H > W), got {thumb.PixelSize.Width}x{thumb.PixelSize.Height}");
+        }
+        finally
+        {
+            try { Directory.Delete(workDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task PhotoScanner_MultiFolder_DeduplicatesNestedAndMergesItems()
+    {
+        string workDir = Path.Combine(Path.GetTempPath(), $"FlashView_Multi_{Guid.NewGuid():N}");
+        string folderA = Path.Combine(workDir, "FolderA");
+        string folderANested = Path.Combine(folderA, "Sub");
+        string folderB = Path.Combine(workDir, "FolderB");
+        Directory.CreateDirectory(folderANested);
+        Directory.CreateDirectory(folderB);
+
+        try
+        {
+            using (var imgA = new MagickImage(new MagickColor("#EF4444"), 320, 240))
+            {
+                imgA.Format = MagickFormat.Jpeg;
+                imgA.Write(Path.Combine(folderA, "a1.jpg"));
+                imgA.Write(Path.Combine(folderANested, "a2.jpg"));
+            }
+            using (var imgB = new MagickImage(new MagickColor("#10B981"), 320, 240))
+            {
+                imgB.Format = MagickFormat.Jpeg;
+                imgB.Write(Path.Combine(folderB, "b1.jpg"));
+            }
+
+            // Passing folderA, its nested child folderANested, and folderB should scan 3 unique files (no duplicates)
+            var (items, summary) = await PhotoScanner.ScanAsync([folderANested, folderA, folderB]);
+            Assert.Equal(3, summary.TotalFiles);
+            Assert.Equal(3, items.Count);
+            Assert.Contains(items, i => Path.GetFileName(i.Path) == "a1.jpg");
+            Assert.Contains(items, i => Path.GetFileName(i.Path) == "a2.jpg");
+            Assert.Contains(items, i => Path.GetFileName(i.Path) == "b1.jpg");
+        }
+        finally
+        {
+            try { Directory.Delete(workDir, recursive: true); } catch { }
+        }
+    }
 }

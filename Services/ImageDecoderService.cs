@@ -62,22 +62,52 @@ public static class ImageDecoderService
     }
 
     private static bool HasNonDefaultOrientation(string filePath)
+        => GetExifOrientation(filePath) is >= 2 and <= 8;
+
+    private static int GetExifOrientation(string filePath)
     {
         try
         {
             var dirs = ImageMetadataReader.ReadMetadata(filePath);
             var ifd0 = dirs.OfType<ExifIfd0Directory>().FirstOrDefault();
             if (ifd0 is not null && ifd0.TryGetInt32(ExifDirectoryBase.TagOrientation, out int orient))
-            {
-                return orient is >= 2 and <= 8;
-            }
+                return orient;
         }
         catch
         {
             // Ignore malformed EXIF
         }
-        return false;
+        return 1;
     }
+
+    private static int GetExifOrientation(byte[] bytes)
+    {
+        try
+        {
+            using var ms = new MemoryStream(bytes, writable: false);
+            var dirs = ImageMetadataReader.ReadMetadata(ms);
+            var ifd0 = dirs.OfType<ExifIfd0Directory>().FirstOrDefault();
+            if (ifd0 is not null && ifd0.TryGetInt32(ExifDirectoryBase.TagOrientation, out int orient))
+                return orient;
+        }
+        catch
+        {
+            // Ignore malformed EXIF
+        }
+        return 1;
+    }
+
+    private static OrientationType ToMagickOrientation(int exifOrient) => exifOrient switch
+    {
+        2 => OrientationType.TopRight,
+        3 => OrientationType.BottomRight,
+        4 => OrientationType.BottomLeft,
+        5 => OrientationType.LeftTop,
+        6 => OrientationType.RightTop,
+        7 => OrientationType.RightBottom,
+        8 => OrientationType.LeftBottom,
+        _ => OrientationType.TopLeft
+    };
 
     private static DecodedImage DecodeWithSkia(string filePath, Stopwatch sw)
     {
@@ -218,7 +248,9 @@ public static class ImageDecoderService
         if (ct.IsCancellationRequested) return null;
         string ext = Path.GetExtension(filePath);
 
-        if (SkiaFastExtensions.Contains(ext) || ext is ".webp" or ".gif")
+        // Skia Bitmap.DecodeToWidth ignores EXIF Orientation; route rotated JPEGs/WebPs to Magick AutoOrient
+        bool needsExifOrient = ext is ".jpg" or ".jpeg" or ".jfif" or ".webp" && HasNonDefaultOrientation(filePath);
+        if (!needsExifOrient && (SkiaFastExtensions.Contains(ext) || ext is ".webp" or ".gif"))
         {
             try
             {
@@ -275,6 +307,25 @@ public static class ImageDecoderService
             byte[]? jpegBytes = ExtractLargestEmbeddedJpeg(filePath);
             if (jpegBytes is not null)
             {
+                int orient = GetExifOrientation(filePath);
+                if (orient <= 1)
+                    orient = GetExifOrientation(jpegBytes);
+
+                if (orient is >= 2 and <= 8)
+                {
+                    var settings = new MagickReadSettings
+                    {
+                        Width = (uint)targetWidth,
+                        Height = (uint)targetWidth
+                    };
+                    using var image = new MagickImage(jpegBytes, settings);
+                    if (image.Orientation is OrientationType.Undefined or OrientationType.TopLeft)
+                        image.Orientation = ToMagickOrientation(orient);
+                    image.AutoOrient();
+                    image.Thumbnail((uint)targetWidth, (uint)targetWidth);
+                    return MagickToAvaloniaBitmap(image);
+                }
+
                 using var ms = new MemoryStream(jpegBytes, writable: false);
                 return Bitmap.DecodeToWidth(ms, targetWidth, BitmapInterpolationMode.MediumQuality);
             }

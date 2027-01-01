@@ -183,21 +183,22 @@ public partial class OrganizerWindow : Window
         var files = e.Data.GetFiles();
         if (files is null) return;
 
+        var folders = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         foreach (var item in files)
         {
             string? local = item.TryGetLocalPath();
             if (string.IsNullOrWhiteSpace(local)) continue;
-            if (Directory.Exists(local))
-            {
-                await RunScanAsync(local);
-                return;
-            }
-            if (File.Exists(local) && Path.GetDirectoryName(local) is { } parentDir)
-            {
-                await RunScanAsync(parentDir);
-                return;
-            }
+            string? target = Directory.Exists(local)
+                ? local
+                : File.Exists(local) ? Path.GetDirectoryName(local) : null;
+            if (!string.IsNullOrWhiteSpace(target) && seen.Add(target))
+                folders.Add(target);
         }
+
+        if (folders.Count > 0)
+            await RunScanAsync(folders);
     }
 
     private void Window_PreviewKeyDown(object? sender, KeyEventArgs e)
@@ -269,13 +270,18 @@ public partial class OrganizerWindow : Window
     {
         var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
         {
-            Title = "정리할 원본 사진 폴더 선택 (하위 폴더 포함 재귀 스캔)",
-            AllowMultiple = false
+            Title = "정리할 원본 사진 폴더 선택 (복수 선택 · 하위 폴더 포함)",
+            AllowMultiple = true
         });
         if (folders.Count == 0) return;
 
-        string? picked = folders[0].TryGetLocalPath();
-        if (string.IsNullOrWhiteSpace(picked)) return;
+        var picked = folders
+            .Select(f => f.TryGetLocalPath())
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Cast<string>()
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (picked.Count == 0) return;
 
         await RunScanAsync(picked);
     }
@@ -323,24 +329,32 @@ public partial class OrganizerWindow : Window
         SetStatus("기준 폴더 보호가 해제되었습니다.");
     }
 
-    public async Task RunScanAsync(string folderPath)
+    public Task RunScanAsync(string folderPath) => RunScanAsync([folderPath]);
+
+    public async Task RunScanAsync(IReadOnlyList<string> folderPaths)
     {
+        var validFolders = folderPaths
+            .Where(p => !string.IsNullOrWhiteSpace(p) && Directory.Exists(p))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (validFolders.Count == 0) return;
+
         _scanCts?.Cancel();
         _scanCts?.Dispose();
         var cts = new CancellationTokenSource();
         _scanCts = cts;
-        _scannedFolder = folderPath;
+        _scannedFolder = validFolders[0];
         SetSuggestedViewerFolder(_suggestedViewerFolder);
 
         BtnScanFolder.IsEnabled = false;
         BtnCancelScan.IsVisible = true;
         PnlProgress.IsVisible = true;
         PrgScan.Value = 0;
-        TxtScannedFolder.Text = folderPath;
+        TxtScannedFolder.Text = FormatFolderSelectionSummary(validFolders);
         TxtProgress.Text = "파일 목록 수집 중...";
 
         if (string.IsNullOrWhiteSpace(TxtOrgDest.Text))
-            TxtOrgDest.Text = folderPath;
+            TxtOrgDest.Text = validFolders[0];
 
         var progress = new Progress<ScanProgress>(p =>
         {
@@ -352,7 +366,7 @@ public partial class OrganizerWindow : Window
         try
         {
             var (items, summary) = await PhotoScanner.ScanAsync(
-                folderPath, _cacheDb, _referenceFolder, progress, cts.Token);
+                validFolders, _cacheDb, _referenceFolder, progress, cts.Token);
 
             _allItems = items;
             ReclassifyAll(preserveSelection: false);
@@ -376,6 +390,23 @@ public partial class OrganizerWindow : Window
             BtnCancelScan.IsVisible = false;
             PnlProgress.IsVisible = false;
         }
+    }
+
+    private static string FormatFolderSelectionSummary(IReadOnlyList<string> folders)
+    {
+        if (folders.Count == 1)
+            return folders[0];
+
+        var names = folders
+            .Take(3)
+            .Select(f =>
+            {
+                string trimmed = f.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                string name = Path.GetFileName(trimmed);
+                return string.IsNullOrEmpty(name) ? trimmed : name;
+            });
+        string suffix = folders.Count > 3 ? " …" : "";
+        return $"폴더 {folders.Count}개 ({string.Join(", ", names)}{suffix})";
     }
 
     private void BtnCancelScan_Click(object? sender, RoutedEventArgs e) => _scanCts?.Cancel();
