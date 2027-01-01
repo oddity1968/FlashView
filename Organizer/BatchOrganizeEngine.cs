@@ -55,6 +55,9 @@ public static class BatchOrganizeEngine
     [
         ("연도 / 연-월  (2026/2026-08)", "{YYYY}/{YYYY-MM}"),
         ("연도 / 연-월 / 일  (2026/2026-08/2026-08-15)", "{YYYY}/{YYYY-MM}/{YYYY-MM-DD}"),
+        ("연도 / 연-월 / 파일 형식  (2026/2026-08/RAW·사진·동영상)", "{YYYY}/{YYYY-MM}/{Type}"),
+        ("파일 형식 / 연도 / 연-월  (RAW/2026/2026-08)", "{Type}/{YYYY}/{YYYY-MM}"),
+        ("연도 / 확장자  (2026/ARW·JPG·MP4)", "{YYYY}/{Ext}"),
         ("연도 / 연-월_장소  (2026/2026-08_제주)", "{YYYY}/{YYYY-MM}_{Location}"),
         ("연도 / 자동 이벤트 세션  (2026/2026-08-15_Event01)", "{YYYY}/{Event}"),
         ("연도 / 카메라 기종  (2026/iPhone 16 Pro)", "{YYYY}/{Camera}"),
@@ -135,6 +138,10 @@ public static class BatchOrganizeEngine
             reservedTargets.Add(candidateTarget);
 
             // Companion files (e.g., .xmp, Live Photo .mov, paired RAW/JPG)
+            // When splitting folders by {Type} or {Ext}, keep only .xmp sidecars paired so RAW/JPG/MOV land in their own format folders
+            bool splitByFormat = options.FolderTemplate.Contains("{Type}", StringComparison.OrdinalIgnoreCase) ||
+                                 options.FolderTemplate.Contains("{Ext}", StringComparison.OrdinalIgnoreCase);
+
             var compMappings = new List<(string Source, string Target)>();
             if (options.IncludeCompanions && item.CompanionPaths.Count > 0)
             {
@@ -142,11 +149,14 @@ public static class BatchOrganizeEngine
                 foreach (string compSrc in item.CompanionPaths)
                 {
                     if (!File.Exists(compSrc)) continue;
+                    string compExt = Path.GetExtension(compSrc);
+                    if (splitByFormat && !compExt.Equals(".xmp", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
                     // Skip if companion is also in the primary ordered item list (it will be processed on its own)
                     if (ordered.Any(o => string.Equals(o.Path, compSrc, StringComparison.OrdinalIgnoreCase)))
                         continue;
 
-                    string compExt = Path.GetExtension(compSrc);
                     string compTarget = Path.Combine(targetDir, targetStem + compExt);
                     if (!string.Equals(compSrc, compTarget, StringComparison.OrdinalIgnoreCase))
                     {
@@ -533,6 +543,13 @@ public static class BatchOrganizeEngine
             ? "NoLocation"
             : it.LocationName.Split('·').Last().Trim();
         string origStem = Path.GetFileNameWithoutExtension(it.Name);
+        string typeLabel = it.Kind switch
+        {
+            "raw" => "RAW",
+            "video" => "동영상",
+            _ => "사진"
+        };
+        string extUpper = string.IsNullOrWhiteSpace(it.Extension) ? "FILE" : it.Extension.ToUpperInvariant();
 
         string expanded = template
             .Replace("{YYYY}", it.TakenAt.ToString("yyyy"), StringComparison.OrdinalIgnoreCase)
@@ -548,6 +565,8 @@ public static class BatchOrganizeEngine
             .Replace("{Camera}", SanitizeSegment(camera), StringComparison.OrdinalIgnoreCase)
             .Replace("{Location}", SanitizeSegment(location), StringComparison.OrdinalIgnoreCase)
             .Replace("{Event}", SanitizeSegment(eventLabel), StringComparison.OrdinalIgnoreCase)
+            .Replace("{Type}", SanitizeSegment(typeLabel), StringComparison.OrdinalIgnoreCase)
+            .Replace("{Ext}", SanitizeSegment(extUpper), StringComparison.OrdinalIgnoreCase)
             .Replace("{Original}", origStem, StringComparison.OrdinalIgnoreCase)
             .Replace("{Seq3}", seq.ToString("D3"), StringComparison.OrdinalIgnoreCase)
             .Replace("{Seq4}", seq.ToString("D4"), StringComparison.OrdinalIgnoreCase);

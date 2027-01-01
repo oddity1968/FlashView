@@ -31,6 +31,8 @@
 - [x] **4탭 통합 정리 워크스페이스 UI & 다크/라이트 시각 점검 완료** (`Organizer/OrganizerWindow.axaml`, `.cs`)
   - `탐색·필터` / `중복·유사 나란히 비교(동기화 확대)` / `고속 키보드 선별(P/X/U, 1~5, 6~9, 태그)` / `폴더·이름 정리(Dry-Run & Undo)`
   - 메인 뷰어 폴더 바로가기 스캔 연동, 폴더 드래그 앤 드롭, 우클릭 컨텍스트 메뉴, `🧠 AI 분석` 원클릭 실행 & `🧩 AI·확장` 모달
+  - **RAW 내장 JPEG 즉시 추출** (`ImageDecoderService.TryDecodeRawEmbeddedPreview`) + 비교/선별 40장 LRU 프리뷰 캐시 & 인접 컷 백그라운드 프리페치
+  - **파일 형식별 폴더 분리(`{Type}`/`{Ext}`)**, **사용자 정의 폴더·파일명 프리셋 CRUD(SQLite)**, **내장 사용 설명서·워크플로우 가이드(`❓ 도움말` / `F1`)**
 
 ### B. 멀티 PC 개발 및 자동 CI 구조
 - [x] `global.json` (.NET 10 고정), `.gitattributes`, `.gitignore`, `FlashView.sln`

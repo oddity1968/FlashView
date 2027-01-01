@@ -270,4 +270,114 @@ public sealed class OrganizerCoreTests
             try { Directory.Delete(workDir, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void FormatTokens_TypeAndExt_CustomPresets_And_RawEmbeddedPreview_Work()
+    {
+        string workDir = Path.Combine(Path.GetTempPath(), "FlashView_FmtTest_" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(workDir);
+        string dbPath = Path.Combine(workDir, "presets.db");
+
+        try
+        {
+            // 1. Custom Preset SQLite CRUD
+            using var db = new OrganizerCacheDb(dbPath);
+            var preset = new CustomOrganizePreset("p1", "folder", "출사 RAW 분리", "{YYYY}/{YYYY-MM}/{Type}");
+            db.SaveCustomPreset(preset);
+            var loaded = db.LoadCustomPresets("folder");
+            Assert.Single(loaded);
+            Assert.Equal("출사 RAW 분리", loaded[0].Name);
+
+            db.SaveCustomPreset(preset with { Name = "출사 확장자 분리", Template = "{YYYY}/{Ext}" });
+            Assert.Equal("출사 확장자 분리", db.LoadCustomPresets("folder")[0].Name);
+
+            db.DeleteCustomPreset("p1");
+            Assert.Empty(db.LoadCustomPresets("folder"));
+
+            // 2. {Type} & {Ext} folder separation across RAW, Image, Video + XMP sidecar
+            string rawPath = Path.Combine(workDir, "ODD04396.ARW");
+            string jpgPath = Path.Combine(workDir, "ODD04396.JPG");
+            string xmpPath = Path.Combine(workDir, "ODD04396.xmp");
+            string movPath = Path.Combine(workDir, "C0001.MP4");
+            File.WriteAllBytes(rawPath, [1, 2, 3]);
+            File.WriteAllBytes(jpgPath, [1, 2, 3]);
+            File.WriteAllBytes(xmpPath, [1, 2, 3]);
+            File.WriteAllBytes(movPath, [1, 2, 3]);
+
+            var dt = new DateTime(2026, 1, 21, 8, 35, 0);
+            var rawItem = new OrganizerItem
+            {
+                Path = rawPath, Name = "ODD04396.ARW", Size = 3, TakenAt = dt, DateSource = "exif", Kind = "raw",
+                CompanionPaths = [jpgPath, xmpPath]
+            };
+            var jpgItem = new OrganizerItem
+            {
+                Path = jpgPath, Name = "ODD04396.JPG", Size = 3, TakenAt = dt, DateSource = "exif", Kind = "image",
+                CompanionPaths = [rawPath]
+            };
+            var vidItem = new OrganizerItem
+            {
+                Path = movPath, Name = "C0001.MP4", Size = 3, TakenAt = dt, DateSource = "exif", Kind = "video"
+            };
+
+            string destRoot = Path.Combine(workDir, "Out");
+            var planType = BatchOrganizeEngine.BuildDryRunPlan([rawItem, jpgItem, vidItem], new OrganizePlanOptions
+            {
+                DestinationRoot = destRoot,
+                Mode = OrganizeMode.Move,
+                FolderTemplate = "{YYYY}/{YYYY-MM}/{Type}",
+                FilenameTemplate = "{Original}",
+                IncludeCompanions = true
+            });
+
+            var rawPlan = planType.First(p => p.SourcePath == rawPath);
+            var jpgPlan = planType.First(p => p.SourcePath == jpgPath);
+            var vidPlan = planType.First(p => p.SourcePath == movPath);
+
+            Assert.Equal(Path.Combine(destRoot, "2026", "2026-01", "RAW", "ODD04396.ARW"), rawPlan.TargetPath);
+            Assert.Equal(Path.Combine(destRoot, "2026", "2026-01", "사진", "ODD04396.JPG"), jpgPlan.TargetPath);
+            Assert.Equal(Path.Combine(destRoot, "2026", "2026-01", "동영상", "C0001.MP4"), vidPlan.TargetPath);
+            // Only .xmp sidecar follows rawItem into RAW folder; jpgItem stays in 사진 folder!
+            Assert.Single(rawPlan.CompanionMappings);
+            Assert.EndsWith(".xmp", rawPlan.CompanionMappings[0].Target, StringComparison.OrdinalIgnoreCase);
+
+            var planExt = BatchOrganizeEngine.BuildDryRunPlan([rawItem, jpgItem, vidItem], new OrganizePlanOptions
+            {
+                DestinationRoot = destRoot,
+                Mode = OrganizeMode.Copy,
+                FolderTemplate = "{YYYY}/{Ext}",
+                FilenameTemplate = "{Original}",
+                IncludeCompanions = false
+            });
+            Assert.Equal(Path.Combine(destRoot, "2026", "ARW", "ODD04396.ARW"), planExt.First(p => p.SourcePath == rawPath).TargetPath);
+            Assert.Equal(Path.Combine(destRoot, "2026", "JPG", "ODD04396.JPG"), planExt.First(p => p.SourcePath == jpgPath).TargetPath);
+            Assert.Equal(Path.Combine(destRoot, "2026", "MP4", "C0001.MP4"), planExt.First(p => p.SourcePath == movPath).TargetPath);
+
+            // 3. Synthetic RAW (.ARW) embedded JPEG preview extraction (>48KB JPEG inside TIFF-like wrapper)
+            string fakeArw = Path.Combine(workDir, "sample.ARW");
+            byte[] expectedJpgBytes;
+            using (var img = new MagickImage(new MagickColor("#2563EB"), 1024, 768))
+            {
+                img.Draw(new Drawables().FillColor(new MagickColor("#F59E0B")).Circle(512, 384, 512, 520));
+                img.AddNoise(NoiseType.Gaussian);
+                img.Format = MagickFormat.Jpeg;
+                img.Quality = 95;
+                expectedJpgBytes = img.ToByteArray();
+
+                using var fs = File.Create(fakeArw);
+                fs.Write(new byte[4096]); // Mock TIFF/ARW header
+                fs.Write(expectedJpgBytes);
+                fs.Write(new byte[2048]); // Mock RAW sensor payload tail
+            }
+
+            byte[]? extracted = Services.ImageDecoderService.ExtractLargestEmbeddedJpeg(fakeArw);
+            Assert.NotNull(extracted);
+            Assert.Equal(expectedJpgBytes.Length, extracted!.Length);
+            Assert.Equal(expectedJpgBytes, extracted);
+        }
+        finally
+        {
+            try { Directory.Delete(workDir, recursive: true); } catch { }
+        }
+    }
 }

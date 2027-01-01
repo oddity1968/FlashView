@@ -60,8 +60,24 @@ public partial class OrganizerWindow : Window
     private double _cullDragPanStartY;
     private CancellationTokenSource? _cullLoadCts;
 
-    // Organize mode state
+    // High-speed preview LRU cache (up to 40 decoded 1400-1920px bitmaps) so burst/RAW switching is instantaneous
+    private const int PreviewCacheCapacity = 40;
+    private readonly object _previewCacheLock = new();
+    private readonly Dictionary<string, Bitmap> _previewCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly LinkedList<string> _previewLru = new();
+    private string? _lastRenderedHeroPath;
+
+    // Organize mode state & custom user presets
     private List<OrganizePlanEntry> _currentDryRun = [];
+    private List<PresetEntry> _folderPresetEntries = [];
+    private List<PresetEntry> _filenamePresetEntries = [];
+    private string _editingPresetKind = "folder";
+    private string? _editingPresetId;
+
+    private sealed record PresetEntry(string Label, string Template, CustomOrganizePreset? Custom = null)
+    {
+        public override string ToString() => Label;
+    }
 
     // Pending trash targets (shared across Explore / Compare / Cull)
     private List<OrganizerItem> _pendingTrashTargets = [];
@@ -73,11 +89,8 @@ public partial class OrganizerWindow : Window
         InitializeComponent();
         _openInMainViewer = openInMainViewer;
 
-        // Populate Organize presets
-        CmbFolderPreset.ItemsSource = BatchOrganizeEngine.FolderPresets.Select(p => p.Label).ToList();
-        CmbFolderPreset.SelectedIndex = 0;
-        CmbFilenamePreset.ItemsSource = BatchOrganizeEngine.FilenamePresets.Select(p => p.Label).ToList();
-        CmbFilenamePreset.SelectedIndex = 0;
+        // Populate Organize presets (built-in + persisted user custom presets)
+        ReloadPresetDropdowns();
         UpdateTemplateSamplePreview();
 
         TxtHardwareNote.Text = AiModuleManager.DetectHardwareAccelerationSummary();
@@ -192,8 +205,17 @@ public partial class OrganizerWindow : Window
         if (FocusManager?.GetFocusedElement() is TextBox)
             return;
 
+        if (e.Key == Key.F1)
+        {
+            ManualOverlay.IsVisible = !ManualOverlay.IsVisible;
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key == Key.Escape)
         {
+            if (ManualOverlay.IsVisible) { ManualOverlay.IsVisible = false; e.Handled = true; return; }
+            if (PresetEditorOverlay.IsVisible) { PresetEditorOverlay.IsVisible = false; e.Handled = true; return; }
             if (ConfirmTrashOverlay.IsVisible) { ConfirmTrashOverlay.IsVisible = false; e.Handled = true; return; }
             if (ConfirmOrganizeOverlay.IsVisible) { ConfirmOrganizeOverlay.IsVisible = false; e.Handled = true; return; }
             if (ModulesOverlay.IsVisible) { ModulesOverlay.IsVisible = false; e.Handled = true; return; }
@@ -736,17 +758,57 @@ public partial class OrganizerWindow : Window
         BtnSwapHero.IsEnabled = !isSame && _activeCluster is not null;
         BtnTrashCandidate.IsEnabled = !isSame && !candidate.IsInReferenceFolder && _activeCluster is not null;
 
+        bool heroUnchanged = string.Equals(_lastRenderedHeroPath, hero.Path, StringComparison.OrdinalIgnoreCase) &&
+                             ImgHero.Source is not null;
+
+        // Show cached high-res or instant low-res thumbnail immediately so UI never stalls
+        var cachedHero = heroUnchanged ? null : TryGetCachedPreview(hero.Path);
+        if (!heroUnchanged)
+            ImgHero.Source = cachedHero ?? hero.Thumbnail;
+
+        var cachedCand = isSame ? (cachedHero ?? ImgHero.Source as Bitmap) : TryGetCachedPreview(candidate.Path);
+        if (cachedCand is not null)
+            ImgCand.Source = cachedCand;
+        else if (candidate.Thumbnail is not null)
+            ImgCand.Source = candidate.Thumbnail;
+
+        // Prefetch next/previous 2 burst/similar candidates in background
+        if (_activeCluster is not null)
+        {
+            int candIdx = _activeCluster.Items.IndexOf(candidate);
+            var neighbors = new List<string>(4);
+            for (int offset = 1; offset <= 2; offset++)
+            {
+                if (candIdx + offset < _activeCluster.Items.Count)
+                    neighbors.Add(_activeCluster.Items[candIdx + offset].Path);
+                if (candIdx - offset >= 0)
+                    neighbors.Add(_activeCluster.Items[candIdx - offset].Path);
+            }
+            PrefetchPreviewsInBackground(neighbors, 1400);
+        }
+
+        if (heroUnchanged && cachedCand is not null)
+        {
+            _lastRenderedHeroPath = hero.Path;
+            return;
+        }
+
         _ = Task.Run(() =>
         {
-            Bitmap? heroBmp = LoadPreviewBitmap(hero.Path, 1400, cts.Token);
-            Bitmap? candBmp = isSame ? heroBmp : LoadPreviewBitmap(candidate.Path, 1400, cts.Token);
+            Bitmap? heroBmp = heroUnchanged ? null : (cachedHero ?? GetOrDecodePreview(hero.Path, 1400, cts.Token));
+            Bitmap? candBmp = isSame ? (heroBmp ?? cachedHero) : (cachedCand ?? GetOrDecodePreview(candidate.Path, 1400, cts.Token));
             if (cts.IsCancellationRequested) return;
 
             Dispatcher.UIThread.Post(() =>
             {
                 if (cts.IsCancellationRequested) return;
-                ImgHero.Source = heroBmp;
-                ImgCand.Source = candBmp;
+                if (!heroUnchanged && heroBmp is not null)
+                {
+                    ImgHero.Source = heroBmp;
+                    _lastRenderedHeroPath = hero.Path;
+                }
+                if (candBmp is not null)
+                    ImgCand.Source = candBmp;
             });
         }, cts.Token);
     }
@@ -939,16 +1001,40 @@ public partial class OrganizerWindow : Window
         var cts = new CancellationTokenSource();
         _cullLoadCts = cts;
 
+        var cached = item.IsImageOrRaw ? TryGetCachedPreview(item.Path) : null;
+        if (cached is not null)
+        {
+            ImgCullPreview.Source = cached;
+        }
+        else if (item.Thumbnail is not null)
+        {
+            ImgCullPreview.Source = item.Thumbnail;
+        }
+
+        // Prefetch next 2 & prev 1 images in background for 0ms keyboard culling
+        if (item.IsImageOrRaw)
+        {
+            var neighbors = new List<string>(3);
+            for (int off = 1; off <= 2; off++)
+                if (_cullIndex + off < _exploreFiltered.Count && _exploreFiltered[_cullIndex + off].IsImageOrRaw)
+                    neighbors.Add(_exploreFiltered[_cullIndex + off].Path);
+            if (_cullIndex - 1 >= 0 && _exploreFiltered[_cullIndex - 1].IsImageOrRaw)
+                neighbors.Add(_exploreFiltered[_cullIndex - 1].Path);
+            PrefetchPreviewsInBackground(neighbors, 1600);
+        }
+
+        if (cached is not null) return;
+
         _ = Task.Run(() =>
         {
             Bitmap? bmp = item.IsImageOrRaw
-                ? LoadPreviewBitmap(item.Path, 1920, cts.Token)
+                ? GetOrDecodePreview(item.Path, 1600, cts.Token)
                 : AiModuleManager.TryExtractVideoThumbnail(item.Path, 960);
 
             if (cts.IsCancellationRequested) return;
             Dispatcher.UIThread.Post(() =>
             {
-                if (!cts.IsCancellationRequested)
+                if (!cts.IsCancellationRequested && bmp is not null)
                     ImgCullPreview.Source = bmp;
             });
         }, cts.Token);
@@ -1118,14 +1204,47 @@ public partial class OrganizerWindow : Window
 
     #endregion
 
-    #region Mode 4: Physical Folder Organize, Batch Rename, Date Fix & Undo Journal
+    #region Mode 4: Physical Folder Organize, Custom Presets, Batch Rename, Date Fix & Undo
+
+    private void ReloadPresetDropdowns(string? selectFolderId = null, string? selectFilenameId = null)
+    {
+        int prevFolderIdx = CmbFolderPreset.SelectedIndex;
+        int prevFileIdx = CmbFilenamePreset.SelectedIndex;
+
+        _folderPresetEntries = BatchOrganizeEngine.FolderPresets
+            .Select(p => new PresetEntry(p.Label, p.Template))
+            .Concat(_cacheDb.LoadCustomPresets("folder").Select(c => new PresetEntry(c.DisplayLabel, c.Template, c)))
+            .ToList();
+
+        _filenamePresetEntries = BatchOrganizeEngine.FilenamePresets
+            .Select(p => new PresetEntry(p.Label, p.Template))
+            .Concat(_cacheDb.LoadCustomPresets("filename").Select(c => new PresetEntry(c.DisplayLabel, c.Template, c)))
+            .ToList();
+
+        CmbFolderPreset.ItemsSource = _folderPresetEntries;
+        CmbFilenamePreset.ItemsSource = _filenamePresetEntries;
+
+        int targetFolderIdx = selectFolderId is not null
+            ? _folderPresetEntries.FindIndex(e => e.Custom?.Id == selectFolderId)
+            : Math.Clamp(prevFolderIdx, 0, Math.Max(0, _folderPresetEntries.Count - 1));
+        CmbFolderPreset.SelectedIndex = targetFolderIdx >= 0 ? targetFolderIdx : 0;
+
+        int targetFileIdx = selectFilenameId is not null
+            ? _filenamePresetEntries.FindIndex(e => e.Custom?.Id == selectFilenameId)
+            : Math.Clamp(prevFileIdx, 0, Math.Max(0, _filenamePresetEntries.Count - 1));
+        CmbFilenamePreset.SelectedIndex = targetFileIdx >= 0 ? targetFileIdx : 0;
+    }
 
     private void CmbFolderPreset_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         int idx = CmbFolderPreset.SelectedIndex;
-        if (idx >= 0 && idx < BatchOrganizeEngine.FolderPresets.Length && TxtFolderTemplate is not null)
+        if (idx >= 0 && idx < _folderPresetEntries.Count && TxtFolderTemplate is not null)
         {
-            TxtFolderTemplate.Text = BatchOrganizeEngine.FolderPresets[idx].Template;
+            var entry = _folderPresetEntries[idx];
+            TxtFolderTemplate.Text = entry.Template;
+            bool isCustom = entry.Custom is not null;
+            if (BtnEditFolderPreset is not null) BtnEditFolderPreset.IsVisible = isCustom;
+            if (BtnDelFolderPreset is not null) BtnDelFolderPreset.IsVisible = isCustom;
             UpdateTemplateSamplePreview();
         }
     }
@@ -1133,11 +1252,96 @@ public partial class OrganizerWindow : Window
     private void CmbFilenamePreset_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         int idx = CmbFilenamePreset.SelectedIndex;
-        if (idx >= 0 && idx < BatchOrganizeEngine.FilenamePresets.Length && TxtFilenameTemplate is not null)
+        if (idx >= 0 && idx < _filenamePresetEntries.Count && TxtFilenameTemplate is not null)
         {
-            TxtFilenameTemplate.Text = BatchOrganizeEngine.FilenamePresets[idx].Template;
+            var entry = _filenamePresetEntries[idx];
+            TxtFilenameTemplate.Text = entry.Template;
+            bool isCustom = entry.Custom is not null;
+            if (BtnEditFilenamePreset is not null) BtnEditFilenamePreset.IsVisible = isCustom;
+            if (BtnDelFilenamePreset is not null) BtnDelFilenamePreset.IsVisible = isCustom;
             UpdateTemplateSamplePreview();
         }
+    }
+
+    private void BtnAddFolderPreset_Click(object? sender, RoutedEventArgs e) =>
+        OpenPresetEditor("folder", null, "", TxtFolderTemplate.Text ?? "");
+
+    private void BtnEditFolderPreset_Click(object? sender, RoutedEventArgs e)
+    {
+        int idx = CmbFolderPreset.SelectedIndex;
+        if (idx >= 0 && idx < _folderPresetEntries.Count && _folderPresetEntries[idx].Custom is { } c)
+            OpenPresetEditor("folder", c.Id, c.Name, TxtFolderTemplate.Text ?? c.Template);
+    }
+
+    private void BtnDelFolderPreset_Click(object? sender, RoutedEventArgs e)
+    {
+        int idx = CmbFolderPreset.SelectedIndex;
+        if (idx >= 0 && idx < _folderPresetEntries.Count && _folderPresetEntries[idx].Custom is { } c)
+        {
+            _cacheDb.DeleteCustomPreset(c.Id);
+            ReloadPresetDropdowns();
+            CmbFolderPreset.SelectedIndex = 0;
+            SetStatus($"사용자 폴더 프리셋 '{c.Name}' 삭제됨");
+        }
+    }
+
+    private void BtnAddFilenamePreset_Click(object? sender, RoutedEventArgs e) =>
+        OpenPresetEditor("filename", null, "", TxtFilenameTemplate.Text ?? "");
+
+    private void BtnEditFilenamePreset_Click(object? sender, RoutedEventArgs e)
+    {
+        int idx = CmbFilenamePreset.SelectedIndex;
+        if (idx >= 0 && idx < _filenamePresetEntries.Count && _filenamePresetEntries[idx].Custom is { } c)
+            OpenPresetEditor("filename", c.Id, c.Name, TxtFilenameTemplate.Text ?? c.Template);
+    }
+
+    private void BtnDelFilenamePreset_Click(object? sender, RoutedEventArgs e)
+    {
+        int idx = CmbFilenamePreset.SelectedIndex;
+        if (idx >= 0 && idx < _filenamePresetEntries.Count && _filenamePresetEntries[idx].Custom is { } c)
+        {
+            _cacheDb.DeleteCustomPreset(c.Id);
+            ReloadPresetDropdowns();
+            CmbFilenamePreset.SelectedIndex = 0;
+            SetStatus($"사용자 파일명 프리셋 '{c.Name}' 삭제됨");
+        }
+    }
+
+    private void OpenPresetEditor(string kind, string? editId, string name, string template)
+    {
+        _editingPresetKind = kind;
+        _editingPresetId = editId;
+        TxtPresetEditorTitle.Text = editId is null
+            ? (kind == "folder" ? "★ 새 폴더 프리셋 저장" : "★ 새 파일명 프리셋 저장")
+            : (kind == "folder" ? "✎ 폴더 프리셋 수정" : "✎ 파일명 프리셋 수정");
+        TxtPresetName.Text = name;
+        TxtPresetTemplate.Text = template;
+        PresetEditorOverlay.IsVisible = true;
+    }
+
+    private void BtnCancelPresetEditor_Click(object? sender, RoutedEventArgs e) => PresetEditorOverlay.IsVisible = false;
+
+    private void BtnSavePresetEditor_Click(object? sender, RoutedEventArgs e)
+    {
+        string name = (TxtPresetName.Text ?? "").Trim();
+        string tpl = (TxtPresetTemplate.Text ?? "").Trim();
+        if (string.IsNullOrEmpty(name))
+        {
+            SetStatus("프리셋 이름을 입력하세요.");
+            return;
+        }
+
+        string id = _editingPresetId ?? Guid.NewGuid().ToString("N")[..10];
+        var preset = new CustomOrganizePreset(id, _editingPresetKind, name, tpl);
+        _cacheDb.SaveCustomPreset(preset);
+        PresetEditorOverlay.IsVisible = false;
+
+        if (_editingPresetKind == "folder")
+            ReloadPresetDropdowns(selectFolderId: id);
+        else
+            ReloadPresetDropdowns(selectFilenameId: id);
+
+        SetStatus($"사용자 프리셋 '{name}' 저장 완료 (재실행 후에도 유지됨)");
     }
 
     private void TemplateTextBox_TextChanged(object? sender, TextChangedEventArgs e) => UpdateTemplateSamplePreview();
@@ -1484,12 +1688,61 @@ public partial class OrganizerWindow : Window
 
     #endregion
 
-    #region Helpers
+    #region Built-in Help & Preview LRU Cache / Prefetch Helpers
 
-    private static Bitmap? LoadPreviewBitmap(string filePath, int maxWidth, CancellationToken ct)
+    private void BtnHelp_Click(object? sender, RoutedEventArgs e) => ManualOverlay.IsVisible = true;
+    private void BtnCloseManual_Click(object? sender, RoutedEventArgs e) => ManualOverlay.IsVisible = false;
+
+    private Bitmap? TryGetCachedPreview(string filePath)
+    {
+        lock (_previewCacheLock)
+        {
+            if (_previewCache.TryGetValue(filePath, out var bmp))
+            {
+                _previewLru.Remove(filePath);
+                _previewLru.AddLast(filePath);
+                return bmp;
+            }
+        }
+        return null;
+    }
+
+    private Bitmap? GetOrDecodePreview(string filePath, int maxWidth, CancellationToken ct)
     {
         if (ct.IsCancellationRequested || !File.Exists(filePath)) return null;
-        return ImageDecoderService.DecodeThumbnail(filePath, maxWidth, ct);
+        if (TryGetCachedPreview(filePath) is { } cached) return cached;
+
+        var bmp = ImageDecoderService.DecodeThumbnail(filePath, maxWidth, ct);
+        if (bmp is not null && !ct.IsCancellationRequested)
+        {
+            lock (_previewCacheLock)
+            {
+                if (!_previewCache.ContainsKey(filePath))
+                {
+                    if (_previewCache.Count >= PreviewCacheCapacity && _previewLru.First is { } oldest)
+                    {
+                        _previewCache.Remove(oldest.Value);
+                        _previewLru.RemoveFirst();
+                    }
+                    _previewCache[filePath] = bmp;
+                    _previewLru.AddLast(filePath);
+                }
+            }
+        }
+        return bmp;
+    }
+
+    private void PrefetchPreviewsInBackground(List<string> paths, int maxWidth)
+    {
+        if (paths.Count == 0) return;
+        _ = Task.Run(() =>
+        {
+            foreach (string p in paths)
+            {
+                if (TryGetCachedPreview(p) is null)
+                    GetOrDecodePreview(p, maxWidth, CancellationToken.None);
+            }
+        });
     }
 
     private void SetStatus(string text) => TxtBottomStatus.Text = text;

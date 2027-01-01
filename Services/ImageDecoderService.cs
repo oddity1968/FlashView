@@ -233,6 +233,14 @@ public static class ImageDecoderService
 
         if (ct.IsCancellationRequested) return null;
 
+        // Fast path for Camera RAW files: extract the largest embedded JPEG preview (20-50ms vs 2s+ full demosaic)
+        if (RawExtensions.Contains(ext))
+        {
+            var rawPreview = TryDecodeRawEmbeddedPreview(filePath, targetWidth);
+            if (rawPreview is not null)
+                return rawPreview;
+        }
+
         try
         {
             var settings = new MagickReadSettings
@@ -249,5 +257,122 @@ public static class ImageDecoderService
         {
             return null;
         }
+    }
+
+    private static readonly HashSet<string> RawExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".cr2", ".cr3", ".nef", ".arw", ".dng", ".orf", ".rw2", ".raf", ".pef", ".srw"
+    };
+
+    /// <summary>
+    /// Extracts the largest embedded JPEG preview from a Camera RAW container (ARW, CR2, CR3, NEF, DNG, RAF, etc.)
+    /// and decodes it via Skia at targetWidth in ~20-50ms, avoiding full 30MP+ sensor demosaicing.
+    /// </summary>
+    public static Bitmap? TryDecodeRawEmbeddedPreview(string filePath, int targetWidth)
+    {
+        try
+        {
+            byte[]? jpegBytes = ExtractLargestEmbeddedJpeg(filePath);
+            if (jpegBytes is not null)
+            {
+                using var ms = new MemoryStream(jpegBytes, writable: false);
+                return Bitmap.DecodeToWidth(ms, targetWidth, BitmapInterpolationMode.MediumQuality);
+            }
+        }
+        catch
+        {
+            // Fall through to Magick.NET RAW decoder
+        }
+        return null;
+    }
+
+    public static byte[]? ExtractLargestEmbeddedJpeg(string filePath)
+    {
+        try
+        {
+            using var fs = new FileStream(
+                filePath, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete, 65536, FileOptions.SequentialScan);
+
+            long len = Math.Min(fs.Length, 24L * 1024 * 1024); // Embedded previews reside within first 24MB
+            if (len < 64 * 1024) return null;
+
+            byte[] buf = new byte[len];
+            int readTotal = 0;
+            while (readTotal < buf.Length)
+            {
+                int r = fs.Read(buf, readTotal, buf.Length - readTotal);
+                if (r <= 0) break;
+                readTotal += r;
+            }
+
+            // Find the largest valid JPEG stream (SOI: FF D8 FF [E0/E1/DB/C0/C4]) in the RAW container
+            int bestStart = -1;
+            int bestLength = 0;
+            int i = 0;
+            while (i + 3 < readTotal)
+            {
+                if (buf[i] == 0xFF && buf[i + 1] == 0xD8 && buf[i + 2] == 0xFF &&
+                    (buf[i + 3] is 0xE0 or 0xE1 or 0xDB or 0xC0 or 0xC4))
+                {
+                    int jpegLen = MeasureJpegLength(buf, i, readTotal);
+                    if (jpegLen > bestLength)
+                    {
+                        bestLength = jpegLen;
+                        bestStart = i;
+                    }
+                    if (jpegLen > 0)
+                    {
+                        i += jpegLen;
+                        continue;
+                    }
+                }
+                i++;
+            }
+
+            // Require at least 48KB so tiny 160x120 EXIF thumbnails don't replace real previews
+            if (bestStart >= 0 && bestLength >= 48 * 1024)
+            {
+                return buf.AsSpan(bestStart, bestLength).ToArray();
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    private static int MeasureJpegLength(byte[] buf, int start, int limit)
+    {
+        int pos = start + 2;
+        bool sawSos = false;
+
+        while (pos + 1 < limit)
+        {
+            if (buf[pos] != 0xFF)
+            {
+                if (!sawSos) return 0;
+                pos++;
+                continue;
+            }
+
+            byte marker = buf[pos + 1];
+            if (marker == 0xFF) { pos++; continue; }
+            if (marker == 0x00 || (marker >= 0xD0 && marker <= 0xD7)) { pos += 2; continue; } // byte-stuffed or RSTn
+            if (marker == 0xD9) return (pos + 2) - start; // EOI!
+            if (marker == 0xD8) return 0; // Unexpected nested SOI
+
+            if (!sawSos)
+            {
+                if (pos + 3 >= limit) return 0;
+                int segLen = (buf[pos + 2] << 8) | buf[pos + 3];
+                if (segLen < 2) return 0;
+                if (marker == 0xDA) sawSos = true; // Start of Scan: entropy-coded data follows until EOI
+                pos += 2 + segLen;
+            }
+            else
+            {
+                pos += 2;
+            }
+        }
+        return 0;
     }
 }

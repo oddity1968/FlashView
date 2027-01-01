@@ -45,6 +45,15 @@ public sealed record CachedAiRecord(
     double FaceFocusScore,
     List<string> AiTags);
 
+public sealed record CustomOrganizePreset(
+    string Id,
+    string Kind,     // "folder" | "filename"
+    string Name,
+    string Template)
+{
+    public string DisplayLabel => $"★ {Name}";
+}
+
 public sealed record OperationEntryRecord(
     string Action,       // "move" | "copy" | "rename" | "set_time"
     string SourcePath,
@@ -168,6 +177,14 @@ public sealed class OrganizerCacheDb : IDisposable
                     has_blink INTEGER NOT NULL,
                     face_focus_score REAL NOT NULL,
                     ai_tags_json TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS custom_presets (
+                    id TEXT PRIMARY KEY,
+                    kind TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    template TEXT NOT NULL,
+                    updated_ticks INTEGER NOT NULL
                 );
                 """;
             cmd.ExecuteNonQuery();
@@ -608,6 +625,72 @@ public sealed class OrganizerCacheDb : IDisposable
                 tx.Commit();
             }
             catch { }
+        }
+    }
+
+    public List<CustomOrganizePreset> LoadCustomPresets(string kind)
+    {
+        var list = new List<CustomOrganizePreset>();
+        lock (_lock)
+        {
+            try
+            {
+                using var conn = OpenConnection();
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = """
+                    SELECT id, kind, name, template
+                    FROM custom_presets
+                    WHERE kind = $kind
+                    ORDER BY updated_ticks ASC
+                    """;
+                cmd.Parameters.AddWithValue("$kind", kind);
+                using var reader = cmd.ExecuteReader();
+                while (reader.Read())
+                {
+                    list.Add(new CustomOrganizePreset(
+                        reader.GetString(0),
+                        reader.GetString(1),
+                        reader.GetString(2),
+                        reader.GetString(3)));
+                }
+            }
+            catch { }
+        }
+        return list;
+    }
+
+    public void SaveCustomPreset(CustomOrganizePreset preset)
+    {
+        lock (_lock)
+        {
+            using var conn = OpenConnection();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                INSERT INTO custom_presets (id, kind, name, template, updated_ticks)
+                VALUES ($id, $kind, $name, $tpl, $ticks)
+                ON CONFLICT(id) DO UPDATE SET
+                    name=excluded.name,
+                    template=excluded.template,
+                    updated_ticks=excluded.updated_ticks;
+                """;
+            cmd.Parameters.AddWithValue("$id", preset.Id);
+            cmd.Parameters.AddWithValue("$kind", preset.Kind);
+            cmd.Parameters.AddWithValue("$name", preset.Name);
+            cmd.Parameters.AddWithValue("$tpl", preset.Template);
+            cmd.Parameters.AddWithValue("$ticks", DateTime.UtcNow.Ticks);
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    public void DeleteCustomPreset(string presetId)
+    {
+        lock (_lock)
+        {
+            using var conn = OpenConnection();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "DELETE FROM custom_presets WHERE id = $id";
+            cmd.Parameters.AddWithValue("$id", presetId);
+            cmd.ExecuteNonQuery();
         }
     }
 

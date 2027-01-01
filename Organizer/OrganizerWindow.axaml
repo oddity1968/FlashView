@@ -56,6 +56,9 @@
                             Click="BtnRunAi_Click"/>
                     <Button x:Name="BtnModules" Classes="secondaryBtn" Content="🧩 AI · 확장" Padding="10,6" FontSize="12"
                             Click="BtnModules_Click"/>
+                    <Button x:Name="BtnHelp" Classes="secondaryBtn" Content="❓ 도움말" Padding="10,6" FontSize="12"
+                            ToolTip.Tip="스마트 사진 정리 기능 및 워크플로우 설명서 (F1)"
+                            Click="BtnHelp_Click"/>
                 </StackPanel>
             </Grid>
         </Border>
@@ -638,15 +641,25 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- Folder & Filename Templates -->
+                        <!-- Folder & Filename Templates (with User Custom Presets) -->
                         <Border Classes="settingCard" Margin="0">
                             <StackPanel Spacing="7">
                                 <TextBlock Text="3. 폴더 및 파일명 규칙" FontSize="12.5" FontWeight="SemiBold"/>
-                                <TextBlock Text="폴더 구조 프리셋" FontSize="11.5" Foreground="{DynamicResource TextSecondary}"/>
+                                <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+                                    <TextBlock Grid.Column="0" Text="폴더 구조 프리셋" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                                    <Button Grid.Column="1" Classes="iconBtn" Content="+ 저장" FontSize="11" Padding="6,2" ToolTip.Tip="현재 폴더 규칙을 새 프리셋으로 저장" Click="BtnAddFolderPreset_Click"/>
+                                    <Button x:Name="BtnEditFolderPreset" Grid.Column="2" Classes="iconBtn" Content="✎" FontSize="11" Padding="5,2" ToolTip.Tip="선택한 사용자 프리셋 수정" IsVisible="False" Click="BtnEditFolderPreset_Click"/>
+                                    <Button x:Name="BtnDelFolderPreset" Grid.Column="3" Classes="iconBtn" Content="🗑" FontSize="11" Padding="5,2" ToolTip.Tip="선택한 사용자 프리셋 삭제" IsVisible="False" Click="BtnDelFolderPreset_Click"/>
+                                </Grid>
                                 <ComboBox x:Name="CmbFolderPreset" HorizontalAlignment="Stretch" SelectionChanged="CmbFolderPreset_SelectionChanged"/>
                                 <TextBox x:Name="TxtFolderTemplate" Text="{}{YYYY}/{YYYY-MM}" FontSize="12" TextChanged="TemplateTextBox_TextChanged"/>
 
-                                <TextBlock Text="파일명 프리셋" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0"/>
+                                <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="0,3,0,0">
+                                    <TextBlock Grid.Column="0" Text="파일명 프리셋" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                                    <Button Grid.Column="1" Classes="iconBtn" Content="+ 저장" FontSize="11" Padding="6,2" ToolTip.Tip="현재 파일명 규칙을 새 프리셋으로 저장" Click="BtnAddFilenamePreset_Click"/>
+                                    <Button x:Name="BtnEditFilenamePreset" Grid.Column="2" Classes="iconBtn" Content="✎" FontSize="11" Padding="5,2" ToolTip.Tip="선택한 사용자 프리셋 수정" IsVisible="False" Click="BtnEditFilenamePreset_Click"/>
+                                    <Button x:Name="BtnDelFilenamePreset" Grid.Column="3" Classes="iconBtn" Content="🗑" FontSize="11" Padding="5,2" ToolTip.Tip="선택한 사용자 프리셋 삭제" IsVisible="False" Click="BtnDelFilenamePreset_Click"/>
+                                </Grid>
                                 <ComboBox x:Name="CmbFilenamePreset" HorizontalAlignment="Stretch" SelectionChanged="CmbFilenamePreset_SelectionChanged"/>
                                 <TextBox x:Name="TxtFilenameTemplate" Text="{}{Original}" FontSize="12" TextChanged="TemplateTextBox_TextChanged"/>
 
@@ -656,7 +669,7 @@
                                                FontSize="11" FontWeight="Medium" Foreground="{DynamicResource AccentBrush}"
                                                TextTrimming="CharacterEllipsis"/>
                                 </Border>
-                                <TextBlock Text="토큰: {YYYY} {MM} {DD} {HHmmss} {Location} {Camera} {Event} {Original} {Seq3}"
+                                <TextBlock Text="토큰: {YYYY} {MM} {DD} {HHmmss} {Type} {Ext} {Location} {Camera} {Event} {Original} {Seq3}"
                                            FontSize="10.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>
@@ -866,6 +879,97 @@
                     <Grid Grid.Row="3" ColumnDefinitions="*,Auto" Margin="0,10,0,0">
                         <TextBlock x:Name="TxtModuleActionStatus" Grid.Column="0" Text="" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
                         <Button Grid.Column="1" Classes="secondaryBtn" Content="닫기" MinWidth="84" HorizontalContentAlignment="Center" Click="BtnCloseModules_Click"/>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Border>
+
+        <!-- ========================================================= -->
+        <!-- MODAL 4: CUSTOM PRESET ADD / EDIT DIALOG                  -->
+        <!-- ========================================================= -->
+        <Border x:Name="PresetEditorOverlay" Grid.RowSpan="4" Background="#CC09090C" IsVisible="False">
+            <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
+                    CornerRadius="12" Padding="22" Margin="20" HorizontalAlignment="Stretch" VerticalAlignment="Center" MaxWidth="460">
+                <StackPanel Spacing="12">
+                    <TextBlock x:Name="TxtPresetEditorTitle" Text="★ 사용자 프리셋 저장" FontSize="16" FontWeight="Bold"/>
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="프리셋 이름" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
+                        <TextBox x:Name="TxtPresetName" Watermark="예: 출사 RAW·사진 분리" FontSize="12.5"/>
+                    </StackPanel>
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="규칙 템플릿" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
+                        <TextBox x:Name="TxtPresetTemplate" FontSize="12.5"/>
+                    </StackPanel>
+                    <TextBlock Text="사용 가능 토큰: {YYYY} {MM} {DD} {HHmmss} {Type} {Ext} {Location} {Camera} {Event} {Original} {Seq3}"
+                               FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,4,0,0">
+                        <Button Classes="secondaryBtn" Content="취소" MinWidth="80" HorizontalContentAlignment="Center" Click="BtnCancelPresetEditor_Click"/>
+                        <Button Classes="primaryBtn" Content="저장" MinWidth="80" HorizontalContentAlignment="Center" Click="BtnSavePresetEditor_Click"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Border>
+
+        <!-- ========================================================= -->
+        <!-- MODAL 5: BUILT-IN ORGANIZER MANUAL & WORKFLOW GUIDE       -->
+        <!-- ========================================================= -->
+        <Border x:Name="ManualOverlay" Grid.RowSpan="4" Background="#CC09090C" IsVisible="False">
+            <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
+                    CornerRadius="12" Padding="24" Margin="24" HorizontalAlignment="Stretch" VerticalAlignment="Center" MaxWidth="840" MaxHeight="760">
+                <Grid RowDefinitions="Auto,*,Auto">
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,10">
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="📖 스마트 사진 정리 사용 설명서 &amp; 워크플로우" FontSize="18" FontWeight="Bold"/>
+                            <TextBlock Text="수천 장의 사진·RAW·동영상을 안전하게 정리하는 4단계 가이드입니다. (F1로 언제든 열기)"
+                                       FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
+                        </StackPanel>
+                        <Button Grid.Column="1" Classes="iconBtn" Content="✕" FontSize="16" VerticalAlignment="Top" Click="BtnCloseManual_Click"/>
+                    </Grid>
+
+                    <ScrollViewer Grid.Row="1" Padding="0,0,8,0">
+                        <StackPanel Spacing="12">
+                            <!-- 1. Recommended Workflow -->
+                            <Border Classes="settingCard" Margin="0">
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="🚀 추천 정리 순서 (4단계 워크플로우)" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"/>
+                                    <TextBlock FontSize="12.5" TextWrapping="Wrap" LineHeight="21"
+                                               Text="1단계 [📁 폴더 스캔] : 정리할 폴더를 선택하거나 창에 끌어다 놓습니다. (원본은 절대 수정되지 않으며, 재스캔 시 SQLite 캐시로 즉시 로드됩니다.)&#10;2단계 [👯 중복 · 유사 비교] : 완전 중복·유사·연사 그룹을 나란히 100%/200% 확대 비교한 뒤 불필요한 후보만 휴지통으로 비웁니다.&#10;3단계 [⚡ 고속 선별] : 키보드 P(채택) / X(제외) / 별점(1~5)으로 베스트 컷을 골라내고, 제외(X)된 사진만 모아 휴지통으로 보냅니다.&#10;4단계 [📦 폴더 · 이름 정리] : Dry-Run 미리보기로 경로를 확인한 뒤 실제 폴더 정리·이름 변경을 실행합니다. (실수해도 작업 저널에서 원클릭 Undo 가능)"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 2. Tab-by-tab Guide -->
+                            <Border Classes="settingCard" Margin="0">
+                                <StackPanel Spacing="7">
+                                    <TextBlock Text="🗂 탭별 주요 기능 안내" FontSize="14" FontWeight="Bold"/>
+                                    <TextBlock FontSize="12" TextWrapping="Wrap" LineHeight="20"
+                                               Text="• 📚 탐색 · 필터 : 왼쪽 메뉴에서 중복·유사·연사·흐림·스크린샷·메신저 저화질·날짜 누락·대용량 영상·오프라인 GPS 도시·카메라·연월별로 모아봅니다. 검색창에 '서울', '★4', '인물', '강아지', '흐림' 등을 입력해 즉시 필터링할 수 있으며, 카드 우클릭으로 뷰어 열기/채택/제외가 가능합니다.&#10;• 🔒 기준(마스터) 폴더 : 절대 지우면 안 되는 원본 보관 폴더를 지정하면, 중복·유사 정리 시 해당 폴더의 사진은 대표로 보호되고 삭제 체크에서 제외됩니다.&#10;• 👯 중복 · 유사 비교 : 왼쪽 대표 컷(초록)과 오른쪽 후보(빨강)를 마우스 휠·드래그로 동시에 확대/이동하며 초점을 비교하고, [★ 대표로 교체]로 1초 만에 대표를 바꿀 수 있습니다. (RAW 파일은 내장 JPEG 프리뷰를 즉시 추출해 빠르게 비교합니다.)&#10;• ⚡ 고속 선별 (Culling) : P(채택), X(제외), U(보류), 1~5(별점), 6~9(컬러 라벨), 태그 입력, Space/더블클릭(100% 확대)을 지원하며 [💾 XMP] 버튼으로 Lightroom·Bridge 호환 사이드카 파일을 저장할 수 있습니다.&#10;• 📦 폴더 · 이름 정리 : 복사/이동 선택, 쌍 파일(RAW+JPG·라이브 포토·XMP) 동반 처리, 파일명 날짜 복구(카카오톡·스크린샷), 여행 시차 보정(±N시간), Dry-Run 미리보기 및 영구 Undo 저널을 제공합니다."/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 3. Tokens & Presets -->
+                            <Border Classes="settingCard" Margin="0">
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="🏷 폴더 · 파일명 규칙 토큰 가이드 (사용자 프리셋 저장 지원)" FontSize="14" FontWeight="Bold"/>
+                                    <TextBlock FontSize="12" TextWrapping="Wrap" LineHeight="20"
+                                               Text="• 날짜/시간 : {YYYY} (연도) · {MM} (월) · {DD} (일) · {YYYY-MM} · {YYYY-MM-DD} · {HHmmss}&#10;• 파일 형식 분리 : {Type} (RAW / 사진 / 동영상으로 자동 분류) · {Ext} (ARW / JPG / HEIC / MP4 / MOV 등 확장자별 분류)&#10;  ※ {Type} 또는 {Ext}를 사용하면 RAW+JPG·동영상이 각자 자기 형식 폴더로 깔끔하게 분리되며, .xmp만 주 파일을 따라갑니다.&#10;• 장소/이벤트/카메라 : {Location} (GPS 도시명) · {Event} (4시간 이상 간격 자동 세션) · {Camera} (카메라 기종) · {Original} (원본명) · {Seq3} (001 순번)&#10;• 사용자 프리셋 : 원하는 규칙을 적은 뒤 [+ 저장]으로 나만의 프리셋을 추가하고 ✎/🗑 버튼으로 수정·삭제할 수 있습니다."/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 4. Local AI & Safety -->
+                            <Border Classes="settingCard" Margin="0">
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="🧠 선택형 로컬 AI &amp; 데이터 안전 원칙" FontSize="14" FontWeight="Bold"/>
+                                    <TextBlock FontSize="12" TextWrapping="Wrap" LineHeight="20"
+                                               Text="• 100% 로컬 처리 : [🧩 AI · 확장]에서 AI 팩을 설치하면 내 컴퓨터 안에서만 YuNet(인물 수·얼굴 초점·눈감김 감지) 및 MobileNetV2(강아지·고양이·음식·바다·산 등 장면 태깅)가 동작합니다. 외부 서버로 사진이 전송되지 않습니다.&#10;• 눈감김 자동 회피 : AI 분석 시 눈을 감은 사진은 대표 컷 추천 점수에서 자동으로 뒤로 밀려, 눈을 뜬 베스트 컷이 우선 추천됩니다.&#10;• 안전한 삭제 &amp; 되돌리기 : 모든 삭제는 영구 삭제가 아닌 OS 휴지통 이동이며, 모든 폴더 이동·리네임·날짜 변경은 SQLite 저널에 기록되어 언제든 되돌릴 수 있습니다."/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,12,0,0">
+                        <TextBlock Grid.Column="0" Text="단축키: F1 도움말 · Esc 창 닫기 · 선별 탭(←/→, P/X/U, 1~5, 6~9, Space)"
+                                   FontSize="11.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                        <Button Grid.Column="1" Classes="primaryBtn" Content="확인" MinWidth="88" HorizontalContentAlignment="Center" Click="BtnCloseManual_Click"/>
                     </Grid>
                 </Grid>
             </Border>
