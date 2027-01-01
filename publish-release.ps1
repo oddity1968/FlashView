@@ -2,7 +2,8 @@
     [string]$Version = "",
     [string[]]$Rids = @("win-x64", "osx-arm64", "osx-x64", "linux-x64"),
     [switch]$UploadToGitHub,
-    [string]$ReleaseNotes = ""
+    [string]$ReleaseNotes = "",
+    [switch]$AllowDirty
 )
 
 $ErrorActionPreference = "Stop"
@@ -85,6 +86,18 @@ foreach ($rid in $Rids) {
 if ($UploadToGitHub) {
     if (-not (Test-Path $GhExe)) { throw "GitHub CLI (gh.exe) not found at '$GhExe'." }
 
+    # Enforce release order: source & docs must be committed and pushed to origin/main BEFORE tagging/uploading
+    if (-not $AllowDirty) {
+        $dirty = (& git -C $ProjectDir status --porcelain)
+        if ($dirty) {
+            throw "커밋되지 않은 변경 사항이 있습니다. 먼저 main 브랜치에 커밋·푸시한 뒤 릴리스를 진행하세요. (강제 진행: -AllowDirty)"
+        }
+        $ahead = (& git -C $ProjectDir rev-list --count "@{u}..HEAD" 2>$null)
+        if ($ahead -and [int]$ahead -gt 0) {
+            throw "origin/main에 푸시되지 않은 커밋($ahead 건)이 있습니다. 먼저 'git push origin main' 후 릴리스하세요."
+        }
+    }
+
     # Pin oddity1968 token ONLY for this process — NEVER run 'gh auth switch' so global active account (e.g. eqway2019) is untouched!
     $token = (& $GhExe auth token -u $GitHubAccount).Trim()
     if ([string]::IsNullOrWhiteSpace($token)) {
@@ -92,10 +105,28 @@ if ($UploadToGitHub) {
     }
     $env:GH_TOKEN = $token
 
+    # Generate SHA256SUMS.txt for all built assets
+    $checksumFile = Join-Path $DistDir "SHA256SUMS.txt"
+    $hashLines = foreach ($asset in $assetsToUpload) {
+        $h = (Get-FileHash -Path $asset -Algorithm SHA256).Hash.ToLowerInvariant()
+        "$h  $([System.IO.Path]::GetFileName($asset))"
+    }
+    [System.IO.File]::WriteAllLines($checksumFile, $hashLines, (New-Object System.Text.UTF8Encoding($false)))
+    $assetsToUpload.Add($checksumFile)
+
     $tag = "v$Version"
     if ([string]::IsNullOrWhiteSpace($ReleaseNotes)) {
         $ReleaseNotes = "FlashView $tag Release (Windows · macOS · Linux)"
     }
+
+    # Ensure tag exists on current HEAD and is pushed so GitHub auto-generates Source code (zip/tar.gz) from latest commit
+    $localTag = (& git -C $ProjectDir tag -l $tag)
+    if ([string]::IsNullOrWhiteSpace($localTag)) {
+        & git -C $ProjectDir tag $tag
+        if ($LASTEXITCODE -ne 0) { throw "git tag $tag failed" }
+    }
+    & git -C $ProjectDir push origin $tag
+    if ($LASTEXITCODE -ne 0) { throw "git push origin $tag failed" }
 
     Write-Host "Uploading $tag assets ($($assetsToUpload.Count) files) to $GitHubRepo as '$GitHubAccount'..." -ForegroundColor Cyan
     & $GhExe release view $tag -R $GitHubRepo *> $null

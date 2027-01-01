@@ -29,3 +29,10 @@
   - 코드·스크립트에 특정 사용자 홈 경로(`C:\Users\...`)를 절대 하드코딩하지 않습니다.
 - **계정 격리**:
   - 이 저장소의 로컬 작성자는 `oddity1968`이며, `git config --global`이나 `gh auth switch`를 절대 실행하지 않습니다.
+
+## 4. 정식 릴리스 프로토콜 (매번 필수 준수 순서)
+새 버전을 GitHub Releases에 배포할 때는 반드시 아래 순서를 지킵니다.
+1. **소스·문서 선반영**: `FlashView.csproj`(`<Version>`), `README.md`, `DEV_STATUS.md` 등 모든 변경 사항을 먼저 커밋하고 `origin/main`에 푸시합니다. (작업 트리가 깨끗해야 함)
+2. **무결성·기능 검증**: `dotnet build FlashView.sln -c Release` 및 `dotnet test tests/FlashView.Tests/FlashView.Tests.csproj -c Release` 통과를 확인합니다.
+3. **최신 커밋 기준 태그 생성·푸시**: 최신 `main` 커밋에 `vX.Y.Z` 태그를 생성·푸시합니다. (GitHub이 해당 태그 기준으로 `Source code (zip/tar.gz)`를 자동 첨부함)
+4. **전 OS 바이너리 + 체크섬 동시 업로드**: Windows(`win-x64` `.exe` + `.zip`), macOS(`osx-arm64`, `osx-x64`), Linux(`linux-x64`), `SHA256SUMS.txt`를 모두 함께 릴리스에 업로드합니다. (`.\publish-release.ps1 -UploadToGitHub`)
