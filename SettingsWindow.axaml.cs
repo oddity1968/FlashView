@@ -85,6 +85,8 @@ public partial class SettingsWindow : Window
         SelectComboByTag(CmbWheelMode, ResultSettings.MouseWheelMode.ToString());
         ChkUpscaleFit.IsChecked = ResultSettings.UpscaleSmallImagesInFit;
         ChkLoopNav.IsChecked = ResultSettings.LoopNavigation;
+        ChkAutoAdvanceVolume.IsChecked = ResultSettings.AutoAdvanceVolume;
+        ChkRememberLastPage.IsChecked = ResultSettings.RememberLastPage;
         ChkFilmstripStart.IsChecked = ResultSettings.ShowFilmstripOnStart;
         ChkSpeedBadge.IsChecked = ResultSettings.ShowSpeedBadge;
         ChkFastRawPreview.IsChecked = ResultSettings.PreferFastRawPreview;
@@ -449,6 +451,8 @@ public partial class SettingsWindow : Window
         ResultSettings.MouseWheelMode = Enum.TryParse<MouseWheelMode>(GetComboTag(CmbWheelMode, "Zoom"), out var wheel) ? wheel : MouseWheelMode.Zoom;
         ResultSettings.UpscaleSmallImagesInFit = ChkUpscaleFit.IsChecked == true;
         ResultSettings.LoopNavigation = ChkLoopNav.IsChecked == true;
+        ResultSettings.AutoAdvanceVolume = ChkAutoAdvanceVolume.IsChecked == true;
+        ResultSettings.RememberLastPage = ChkRememberLastPage.IsChecked == true;
         ResultSettings.ShowFilmstripOnStart = ChkFilmstripStart.IsChecked == true;
         ResultSettings.ShowSpeedBadge = ChkSpeedBadge.IsChecked == true;
         ResultSettings.PreferFastRawPreview = ChkFastRawPreview.IsChecked == true;

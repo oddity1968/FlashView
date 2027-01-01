@@ -33,6 +33,12 @@ public static class ImageDecoderService
 
         ct.ThrowIfCancellationRequested();
 
+        // 0. Archive (.zip / .cbz) direct in-memory decode
+        if (ArchiveImageService.TryParseVirtualPath(filePath, out string archivePath, out string entryName))
+        {
+            return DecodeFullFromArchive(filePath, archivePath, entryName, sw, ct);
+        }
+
         // 1. Check animated GIF / WebP
         if (AnimatedCapableExtensions.Contains(ext))
         {
@@ -605,9 +611,210 @@ public static class ImageDecoderService
         return wb;
     }
 
+    private static DecodedImage DecodeFullFromArchive(string virtualPath, string archivePath, string entryName, Stopwatch sw, CancellationToken ct)
+    {
+        byte[] bytes = ArchiveImageService.ReadEntryBytes(archivePath, entryName)
+                       ?? throw new FileNotFoundException($"압축 파일에서 이미지를 읽을 수 없습니다: {entryName}");
+        ct.ThrowIfCancellationRequested();
+
+        string ext = Path.GetExtension(entryName).ToLowerInvariant();
+
+        if (AnimatedCapableExtensions.Contains(ext))
+        {
+            using var collection = new MagickImageCollection(bytes);
+            ct.ThrowIfCancellationRequested();
+            if (collection.Count == 1)
+            {
+                var img = collection[0];
+                img.AutoOrient();
+                var bmp = MagickToAvaloniaBitmap(img);
+                sw.Stop();
+                return new DecodedImage
+                {
+                    FullPath = virtualPath,
+                    Image = bmp,
+                    PixelWidth = bmp.PixelSize.Width,
+                    PixelHeight = bmp.PixelSize.Height,
+                    EstimatedMemoryBytes = (long)bmp.PixelSize.Width * bmp.PixelSize.Height * 4,
+                    DecodeTimeMs = sw.Elapsed.TotalMilliseconds,
+                    DecoderUsed = "Magick.NET (ZIP)"
+                };
+            }
+            if (collection.Count > 1)
+            {
+                collection.Coalesce();
+                var frames = new List<AnimationFrame>(collection.Count);
+                long totalBytes = 0;
+                foreach (var frame in collection)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var bmp = MagickToAvaloniaBitmap(frame);
+                    int delayMs = (int)(frame.AnimationDelay * 10);
+                    if (delayMs < 20) delayMs = 80;
+                    frames.Add(new AnimationFrame { Image = bmp, DelayMs = delayMs });
+                    totalBytes += (long)bmp.PixelSize.Width * bmp.PixelSize.Height * 4;
+                }
+                sw.Stop();
+                var first = frames[0].Image;
+                return new DecodedImage
+                {
+                    FullPath = virtualPath,
+                    Image = first,
+                    PixelWidth = first.PixelSize.Width,
+                    PixelHeight = first.PixelSize.Height,
+                    EstimatedMemoryBytes = totalBytes,
+                    DecodeTimeMs = sw.Elapsed.TotalMilliseconds,
+                    DecoderUsed = $"Magick.NET (ZIP · {frames.Count} frames)",
+                    AnimationFrames = frames
+                };
+            }
+        }
+
+        if (SkiaFastExtensions.Contains(ext))
+        {
+            int orient = ext is ".jpg" or ".jpeg" or ".jfif"
+                ? GetExifOrientationFromBuffer(bytes, Math.Min(bytes.Length, ExifHeaderReadBytes))
+                : 1;
+            try
+            {
+                using var ms = new MemoryStream(bytes, writable: false);
+                Bitmap bmp = new Bitmap(ms);
+                string decoderName = "Skia (ZIP)";
+                if (orient is >= 2 and <= 8)
+                {
+                    var oriented = OrientBitmap(bmp, orient);
+                    bmp.Dispose();
+                    bmp = oriented;
+                    decoderName = "Skia (ZIP · AutoOrient)";
+                }
+                sw.Stop();
+                int w = bmp.PixelSize.Width;
+                int h = bmp.PixelSize.Height;
+                return new DecodedImage
+                {
+                    FullPath = virtualPath,
+                    Image = bmp,
+                    PixelWidth = w,
+                    PixelHeight = h,
+                    EstimatedMemoryBytes = (long)w * h * 4,
+                    DecodeTimeMs = sw.Elapsed.TotalMilliseconds,
+                    DecoderUsed = decoderName
+                };
+            }
+            catch
+            {
+                // Fall through to Magick.NET
+            }
+        }
+
+        ct.ThrowIfCancellationRequested();
+        using var magick = new MagickImage(bytes);
+        magick.AutoOrient();
+        var mbmp = MagickToAvaloniaBitmap(magick);
+        sw.Stop();
+        return new DecodedImage
+        {
+            FullPath = virtualPath,
+            Image = mbmp,
+            PixelWidth = mbmp.PixelSize.Width,
+            PixelHeight = mbmp.PixelSize.Height,
+            EstimatedMemoryBytes = (long)mbmp.PixelSize.Width * mbmp.PixelSize.Height * 4,
+            DecodeTimeMs = sw.Elapsed.TotalMilliseconds,
+            DecoderUsed = "Magick.NET (ZIP)"
+        };
+    }
+
+    private static Bitmap? DecodeThumbnailFromArchive(string archivePath, string entryName, int targetWidth, CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested) return null;
+        byte[]? bytes = ArchiveImageService.ReadEntryBytes(archivePath, entryName);
+        if (bytes is null || bytes.Length == 0 || ct.IsCancellationRequested) return null;
+
+        string ext = Path.GetExtension(entryName).ToLowerInvariant();
+        if (ext is ".jpg" or ".jpeg" or ".jfif")
+        {
+            int headerLen = Math.Min(bytes.Length, ExifHeaderReadBytes);
+            int orient = GetExifOrientationFromBuffer(bytes, headerLen);
+            if (targetWidth <= 180)
+            {
+                byte[]? exifThumb = ExtractExifThumbnailFromHeader(bytes.AsSpan(0, headerLen));
+                if (exifThumb is not null)
+                {
+                    try
+                    {
+                        using var tms = new MemoryStream(exifThumb, writable: false);
+                        var tBmp = Bitmap.DecodeToWidth(tms, targetWidth, BitmapInterpolationMode.LowQuality);
+                        bool mainSwaps = orient is >= 5 and <= 8;
+                        bool thumbAlreadyPortrait = tBmp.PixelSize.Height > tBmp.PixelSize.Width;
+                        if (orient is >= 2 and <= 8 && !(mainSwaps && thumbAlreadyPortrait))
+                        {
+                            var oriented = OrientBitmap(tBmp, orient);
+                            tBmp.Dispose();
+                            return oriented;
+                        }
+                        return tBmp;
+                    }
+                    catch { }
+                }
+            }
+
+            try
+            {
+                using var ms = new MemoryStream(bytes, writable: false);
+                var bmp = Bitmap.DecodeToWidth(ms, targetWidth, BitmapInterpolationMode.LowQuality);
+                if (orient is >= 2 and <= 8)
+                {
+                    var oriented = OrientBitmap(bmp, orient);
+                    bmp.Dispose();
+                    return oriented;
+                }
+                return bmp;
+            }
+            catch { }
+        }
+        else if (SkiaFastExtensions.Contains(ext) || ext is ".webp" or ".gif")
+        {
+            try
+            {
+                int orient = ext is ".webp" ? GetExifOrientationFromBuffer(bytes, Math.Min(bytes.Length, ExifHeaderReadBytes)) : 1;
+                using var ms = new MemoryStream(bytes, writable: false);
+                var bmp = Bitmap.DecodeToWidth(ms, targetWidth, BitmapInterpolationMode.LowQuality);
+                if (orient is >= 2 and <= 8)
+                {
+                    var oriented = OrientBitmap(bmp, orient);
+                    bmp.Dispose();
+                    return oriented;
+                }
+                return bmp;
+            }
+            catch { }
+        }
+
+        try
+        {
+            var settings = new MagickReadSettings
+            {
+                Width = (uint)targetWidth,
+                Height = (uint)targetWidth
+            };
+            using var image = new MagickImage(bytes, settings);
+            image.AutoOrient();
+            image.Thumbnail((uint)targetWidth, (uint)targetWidth);
+            return MagickToAvaloniaBitmap(image);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public static Bitmap? DecodeThumbnail(string filePath, int targetWidth = 200, CancellationToken ct = default)
     {
         if (ct.IsCancellationRequested) return null;
+
+        if (ArchiveImageService.TryParseVirtualPath(filePath, out string archivePath, out string entryName))
+            return DecodeThumbnailFromArchive(archivePath, entryName, targetWidth, ct);
+
         string ext = Path.GetExtension(filePath).ToLowerInvariant();
 
         // Super-fast JPEG filmstrip path: read 128KB header ONCE for both EXIF orientation & embedded IFD1 thumbnail

@@ -48,6 +48,13 @@ public static class ShortcutActions
     public const string CopyPath = "CopyPath";
     public const string RevealExplorer = "RevealExplorer";
     public const string OpenFile = "OpenFile";
+    public const string OpenFolder = "OpenFolder";
+    public const string ToggleSpread = "ToggleSpread";
+    public const string ToggleRtl = "ToggleRtl";
+    public const string ToggleCoverOffset = "ToggleCoverOffset";
+    public const string FitToWidth = "FitToWidth";
+    public const string NextVolume = "NextVolume";
+    public const string PrevVolume = "PrevVolume";
     public const string OpenOrganizer = "OpenOrganizer";
     public const string EditImage = "EditImage";
     public const string ResizeImage = "ResizeImage";
@@ -99,6 +106,13 @@ public static class ShortcutActions
         (CopyPath, "파일 경로 복사", "Ctrl+Shift+C"),
         (RevealExplorer, "파일 관리자에서 보기", "Ctrl+E"),
         (OpenFile, "사진 열기", "Ctrl+O"),
+        (OpenFolder, "폴더 열기 (하위 폴더 포함)", "Ctrl+Shift+O"),
+        (ToggleSpread, "두 장 보기 (만화책 스프레드)", "D"),
+        (ToggleRtl, "우→좌 읽기 방향 (일본 만화)", "B"),
+        (ToggleCoverOffset, "표지 1장 단독 / 페이지 밀기", "Shift+D"),
+        (FitToWidth, "가로 폭 맞춤 (웹툰/만화)", "W"),
+        (NextVolume, "다음 권 (다음 폴더/ZIP)", "Ctrl+PageDown"),
+        (PrevVolume, "이전 권 (이전 폴더/ZIP)", "Ctrl+PageUp"),
         (OpenOrganizer, "사진 정리 (중복·유사·연도별)", "Ctrl+G"),
         (EditImage, "사진 편집 (노출/자르기/리사이즈)", "E"),
         (ResizeImage, "리사이즈 바로 열기", "Ctrl+R"),
@@ -133,6 +147,11 @@ public sealed class AppSettings
     public AppTheme Theme { get; set; } = AppTheme.Dark;
     public bool UpscaleSmallImagesInFit { get; set; } = false;
     public bool LoopNavigation { get; set; } = true;
+    public bool AutoAdvanceVolume { get; set; } = true;
+    public bool RememberLastPage { get; set; } = true;
+    public bool ComicSpreadMode { get; set; } = false;
+    public bool ComicRtlOrder { get; set; } = false;
+    public bool ComicCoverSingle { get; set; } = true;
     public bool ShowFilmstripOnStart { get; set; } = true;
     public bool ShowSpeedBadge { get; set; } = true;
     public bool PreferFastRawPreview { get; set; } = true;
@@ -180,6 +199,11 @@ public sealed class AppSettings
             Theme = Theme,
             UpscaleSmallImagesInFit = UpscaleSmallImagesInFit,
             LoopNavigation = LoopNavigation,
+            AutoAdvanceVolume = AutoAdvanceVolume,
+            RememberLastPage = RememberLastPage,
+            ComicSpreadMode = ComicSpreadMode,
+            ComicRtlOrder = ComicRtlOrder,
+            ComicCoverSingle = ComicCoverSingle,
             ShowFilmstripOnStart = ShowFilmstripOnStart,
             ShowSpeedBadge = ShowSpeedBadge,
             PreferFastRawPreview = PreferFastRawPreview,
@@ -212,6 +236,8 @@ public sealed class AppSettings
             .Replace("OemComma", ",")
             .Replace("OemPeriod", ".")
             .Replace("OemQuestion", "?")
+            .Replace("PageDown", "PgDn")
+            .Replace("PageUp", "PgUp")
             .Replace("Right", "→")
             .Replace("Left", "←")
             .Replace("Up", "↑")

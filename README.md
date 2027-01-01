@@ -3,7 +3,7 @@
 **Windows · macOS · Linux**를 지원하는 초고속 데스크톱 **이미지 뷰어 · 사진 편집기 · 스마트 사진 정리기**입니다.  
 무거운 라이브러리 강제 복사 없이 폴더를 바로 열어 빠르게 감상하고, 중복·흐린 사진 정리부터 인물·장면 AI 분류와 폴더 자동 정리까지 한 번에 해결할 수 있습니다.
 
-> **최신 버전 다운로드:** [GitHub Releases (v1.4.8)](https://github.com/oddity1968/FlashView/releases/latest)
+> **최신 버전 다운로드:** [GitHub Releases (v1.4.9)](https://github.com/oddity1968/FlashView/releases/latest)
 
 ---
 
@@ -12,6 +12,7 @@
 ### 1. 초고속 이미지 뷰어
 - **즉시 실행 & 빠른 전환**: 앞뒤 사진을 미리 불러오는 프리페치 캐시, **128KB 헤더 고속 EXIF 파싱**, **하단 필름스트립 내장 EXIF 썸네일 우선 추출**, **썸네일 우선 즉시 표시(Thumbnail-First)**, **메인 사진 vs 필름스트립 I/O 우선순위 분리**로 외장 드라이브와 수천 장 폴더에서도 지연 없이 전환됩니다. 카메라 대문자 `.JPG` 등 세로 사진도 `Magick.NET` 우회 없이 `Skia (Native)` 엔진에서 직접 고속 회전해 열립니다.
 - **RAW 초고속 열기 (내장 JPEG 우선)**: `CR2`, `CR3`, `NEF`, `ARW`, `DNG`, `RAF` 등 RAW 파일을 열 때 내장 고해상도 JPEG를 SIMD 고속 추출해 수십 ms 만에 즉시 표시하며, 설정에서 **LibRaw 전체 현상 모드**로 전환할 수도 있습니다.
+- **폴더 · 만화책(`.zip`/`.cbz`) 바로 보기**: 단일 **`열기(Ctrl+O)`** 버튼과 드래그 앤 드롭으로 사진·폴더·`.zip`/`.cbz` 압축 파일을 바로 감상할 수 있습니다. 하위 폴더 자연 정렬 일괄 로드(`Ctrl+Shift+O`), 형제 폴더/권 자동 이동(`Ctrl+PgDn`/`Ctrl+PgUp`), **두 장 보기(`D`)**, **우→좌 일본 만화 방향(`B`)**, **표지 1장 단독(`Shift+D`)**, **가로 폭 맞춤(`W`)**, **마지막 읽은 페이지 이어보기**를 지원합니다.
 - **폭넓은 포맷 지원**: `JPG`, `PNG`, `WebP`, `GIF`(애니메이션 포함), `HEIC/HEIF`, `AVIF`, `RAW(CR2/CR3/NEF/ARW/DNG 등)`, `PSD`, `TIFF`, `BMP`, `ICO` 지원
 - **편의 뷰 & 정보 패널**: 하단 필름스트립(EXIF 세로 회전 자동 보정 지원), 썸네일 그리드, EXIF 촬영 정보(카메라·렌즈·셔터·ISO·GPS 좌표) 패널 제공
 - **다크 / 라이트 테마 (인디고 디자인 시스템)** 및 **자동 업데이트 알림** 지원
@@ -62,10 +63,10 @@
 
 | 운영체제 | 다운로드 파일 | 실행 방법 |
 | :--- | :--- | :--- |
-| **Windows (64-bit)** | `FlashView.exe` 또는 `FlashView-v1.4.8-win-x64.zip` | 다운로드 후 `FlashView.exe` 바로 실행 |
-| **macOS (Apple Silicon)** | `FlashView-v1.4.8-osx-arm64.zip` | 압축 해제 후 `FlashView` 실행 |
-| **macOS (Intel)** | `FlashView-v1.4.8-osx-x64.zip` | 압축 해제 후 `FlashView` 실행 |
-| **Linux (x64)** | `FlashView-v1.4.8-linux-x64.zip` | 압축 해제 후 `./FlashView` 실행 |
+| **Windows (64-bit)** | `FlashView.exe` 또는 `FlashView-v1.4.9-win-x64.zip` | 다운로드 후 `FlashView.exe` 바로 실행 |
+| **macOS (Apple Silicon)** | `FlashView-v1.4.9-osx-arm64.zip` | 압축 해제 후 `FlashView` 실행 |
+| **macOS (Intel)** | `FlashView-v1.4.9-osx-x64.zip` | 압축 해제 후 `FlashView` 실행 |
+| **Linux (x64)** | `FlashView-v1.4.9-linux-x64.zip` | 압축 해제 후 `./FlashView` 실행 |
 
 > **Windows 최초 실행 시 "Windows의 PC 보호" 창이 뜨는 경우:**  
 > 유료 코드 서명 인증서 없이 무료로 배포되는 신규 빌드에서 나타나는 정상 안내입니다.  
@@ -85,6 +86,8 @@
 | **뷰어** | `G` / `T` / `I` / `F11` | 그리드 / 필름스트립 / EXIF 정보 / 전체화면 |
 | **뷰어** | `E` / `Ctrl+R` / `Ctrl+G` | 사진 편집 / 리사이즈 / 스마트 사진 정리 |
 | **뷰어** | `M` / `Shift+M` / `Delete` | 폴더 이동 / 직전 폴더 즉시 이동 / 휴지통 삭제 |
+| **뷰어 (만화·폴더)** | `D` / `B` / `Shift+D` / `W` | 두 장 보기 / 우→좌 방향 / 표지 1장 단독 / 가로 폭 맞춤 |
+| **뷰어 (만화·폴더)** | `Ctrl+Shift+O` / `Ctrl+PgDn`·`PgUp` | 하위 폴더 포함 열기 / 다음·이전 권(폴더·ZIP) 이동 |
 | **사진 정리 (고속 선별)** | `P` / `X` / `U` | 채택 / 제외 / 보류 |
 | **사진 정리 (고속 선별)** | `1`~`5` / `6`~`9` / `Space` | 별점 / 컬러 라벨 / 100% 초점 확대 |
 

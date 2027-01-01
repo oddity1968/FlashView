@@ -31,6 +31,13 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _loadCts;
     private CancellationTokenSource? _exifCts;
 
+    private enum ViewFitMode
+    {
+        Window,
+        Width,
+        Manual
+    }
+
     // Transform state
     private double _zoom = 1.0;
     private double _panX;
@@ -38,7 +45,23 @@ public partial class MainWindow : Window
     private int _rotationAngle;
     private bool _flipH;
     private bool _flipV;
-    private bool _isFitMode = true;
+    private ViewFitMode _fitMode = ViewFitMode.Window;
+    private bool _isFitMode
+    {
+        get => _fitMode != ViewFitMode.Manual;
+        set => _fitMode = value ? ViewFitMode.Window : ViewFitMode.Manual;
+    }
+
+    // Comic / Archive / Volume state
+    private string? _currentContainerPath;
+    private bool _isArchiveMode;
+    private bool _isSpreadMode;
+    private bool _isRtlOrder;
+    private bool _coverSingle = true;
+    private int _currentSpreadCount = 1;
+    private double _contentWidth;
+    private double _contentHeight;
+    private DecodedImage? _secondDecoded;
 
     // Panning state
     private bool _isDragging;
@@ -114,12 +137,20 @@ public partial class MainWindow : Window
 
     private void Window_Closing(object? sender, WindowClosingEventArgs e)
     {
+        SaveCurrentReadingProgress();
         _organizerWindow?.Close();
         _animTimer.Stop();
         _loadCts?.Cancel();
         _exifCts?.Cancel();
         _imageCache.Dispose();
         _thumbCache.Dispose();
+    }
+
+    private void SaveCurrentReadingProgress()
+    {
+        if (!_settings.RememberLastPage || string.IsNullOrEmpty(_currentContainerPath)) return;
+        if (_entries.Count < 5 || _currentIndex < 0 || _currentIndex >= _entries.Count) return;
+        ReadingHistoryService.SaveProgress(_currentContainerPath, _entries[_currentIndex].FileName, _currentIndex);
     }
 
     private void ApplySettings(AppSettings settings, bool isStartup)
@@ -137,12 +168,18 @@ public partial class MainWindow : Window
             _showFilmstrip = settings.ShowFilmstripOnStart;
             BtnToggleFilmstrip.IsChecked = _showFilmstrip;
             RootGrid.RowDefinitions[3].Height = _showFilmstrip ? new GridLength(106) : new GridLength(0);
+
+            _isSpreadMode = settings.ComicSpreadMode;
+            _isRtlOrder = settings.ComicRtlOrder;
+            _coverSingle = settings.ComicCoverSingle;
+            BtnToggleSpread.IsChecked = _isSpreadMode;
         }
 
         if (_currentDecoded is not null)
         {
             UpdateSpeedBadgeVisibility();
-            if (_isFitMode) FitImageToViewport();
+            if (_fitMode == ViewFitMode.Width) FitImageToWidth();
+            else if (_fitMode == ViewFitMode.Window) FitImageToViewport();
             else UpdateBitmapScalingMode(isInteracting: false);
         }
         else
@@ -171,7 +208,8 @@ public partial class MainWindow : Window
             $"• 스마트 사진 정리 창 열기:  {G(ShortcutActions.OpenOrganizer)}\n" +
             $"• 휴지통 삭제 / 이동 / 직전 폴더 즉시 이동 / 복사:  {G(ShortcutActions.DeleteFile)} / {G(ShortcutActions.MoveFile)} / {G(ShortcutActions.QuickMoveFile)} / {G(ShortcutActions.CopyFile)}\n" +
             $"• 이름 변경 / 경로 복사 / 파일 관리자 열기:  {G(ShortcutActions.RenameFile)} / {G(ShortcutActions.CopyPath)} / {G(ShortcutActions.RevealExplorer)}\n" +
-            $"• 사진 열기 / 설정 / 도움말:  {G(ShortcutActions.OpenFile)} / {G(ShortcutActions.OpenSettings)} / F1\n" +
+            $"• 사진 열기 / 폴더 열기(하위 포함) / 설정 / 도움말:  {G(ShortcutActions.OpenFile)} / {G(ShortcutActions.OpenFolder)} / {G(ShortcutActions.OpenSettings)} / F1\n" +
+            $"• 만화책 / 웹툰 보기:  두 장 보기 {G(ShortcutActions.ToggleSpread)} · 우→좌 {G(ShortcutActions.ToggleRtl)} · 표지 밀기 {G(ShortcutActions.ToggleCoverOffset)} · 가로 폭 맞춤 {G(ShortcutActions.FitToWidth)} · 권 이동 {G(ShortcutActions.PrevVolume)} / {G(ShortcutActions.NextVolume)}\n" +
             $"• 사진 정리 선별 단축키:  {G(ShortcutActions.OrgPrevPhoto)} / {G(ShortcutActions.OrgNextPhoto)} · {G(ShortcutActions.OrgPick)}(채택) / {G(ShortcutActions.OrgReject)}(제외) / {G(ShortcutActions.OrgUnflag)}(보류) · {G(ShortcutActions.OrgToggleZoom)}(확대)  ('⚙ 설정 → 단축키'에서 변경 가능)";
     }
 
@@ -199,7 +237,9 @@ public partial class MainWindow : Window
 
     public async Task OpenPathAsync(string path)
     {
-        if (Directory.Exists(path))
+        if (File.Exists(path) && ArchiveImageService.IsArchiveFile(path))
+            await LoadArchiveAsync(path);
+        else if (Directory.Exists(path))
             await LoadFolderAsync(path, targetFile: null);
         else if (File.Exists(path))
         {
@@ -209,14 +249,44 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task LoadFolderAsync(string folderPath, string? targetFile)
+    private async Task LoadFolderAsync(string folderPath, string? targetFile, bool startAtEnd = false)
     {
+        SaveCurrentReadingProgress();
         _loadCts?.Cancel();
         _animTimer.Stop();
         _imageCache.Clear();
         _thumbCache.Clear();
 
-        var scanned = await Task.Run(() => FolderScannerService.ScanFolder(folderPath));
+        var scanned = await Task.Run(() => FolderScannerService.ScanFolder(folderPath, includeSubdirectories: false));
+        bool usedRecursive = false;
+
+        if (scanned.Count == 0 && targetFile is null)
+        {
+            // Check for .zip / .cbz archives directly inside the folder
+            var archives = await Task.Run(() =>
+            {
+                try
+                {
+                    return Directory.EnumerateFiles(folderPath)
+                        .Where(ArchiveImageService.IsArchiveFile)
+                        .OrderBy(p => Path.GetFileName(p), NaturalSortComparer.Instance)
+                        .ToList();
+                }
+                catch { return []; }
+            });
+
+            if (archives.Count > 0)
+            {
+                await LoadArchiveAsync(archives[0], startAtEnd: startAtEnd);
+                return;
+            }
+
+            scanned = await Task.Run(() => FolderScannerService.ScanFolder(folderPath, includeSubdirectories: true));
+            usedRecursive = scanned.Count > 0;
+        }
+
+        _currentContainerPath = Path.GetFullPath(folderPath);
+        _isArchiveMode = false;
 
         _suppressSelectionChanged = true;
         _entries.Clear();
@@ -228,7 +298,10 @@ public partial class MainWindow : Window
         {
             _currentIndex = -1;
             _currentDecoded = null;
+            _secondDecoded = null;
             MainImage.Source = null;
+            SecondImage.Source = null;
+            SecondImage.IsVisible = false;
             WelcomePanel.IsVisible = true;
             BtnPrevOverlay.IsVisible = false;
             BtnNextOverlay.IsVisible = false;
@@ -244,6 +317,7 @@ public partial class MainWindow : Window
         BtnNextOverlay.IsVisible = _entries.Count > 1;
 
         int startIdx = 0;
+        bool resumed = false;
         if (targetFile is not null)
         {
             for (int i = 0; i < _entries.Count; i++)
@@ -255,9 +329,88 @@ public partial class MainWindow : Window
                 }
             }
         }
+        else if (startAtEnd)
+        {
+            startIdx = _entries.Count - 1;
+        }
+        else if (_settings.RememberLastPage && _entries.Count >= 5 &&
+                 ReadingHistoryService.TryGetProgress(_currentContainerPath, out var bm) && bm is not null)
+        {
+            int foundIdx = _entries.ToList().FindIndex(e => string.Equals(e.FileName, bm.LastFileName, StringComparison.OrdinalIgnoreCase));
+            startIdx = foundIdx >= 0 ? foundIdx : Math.Clamp(bm.LastIndex, 0, _entries.Count - 1);
+            resumed = startIdx > 0;
+        }
 
         if (_showGrid) RebuildGridRows();
         await ShowImageAtAsync(startIdx);
+
+        if (resumed)
+            ShowToast($"이어보기: {startIdx + 1} / {_entries.Count}");
+        else if (usedRecursive)
+            ShowToast($"하위 폴더 포함 {scanned.Count:N0}장 불러옴");
+    }
+
+    private async Task LoadArchiveAsync(string archivePath, bool startAtEnd = false)
+    {
+        SaveCurrentReadingProgress();
+        _loadCts?.Cancel();
+        _animTimer.Stop();
+        _imageCache.Clear();
+        _thumbCache.Clear();
+
+        var scanned = await Task.Run(() => ArchiveImageService.ScanArchive(archivePath));
+        _currentContainerPath = Path.GetFullPath(archivePath);
+        _isArchiveMode = true;
+
+        _suppressSelectionChanged = true;
+        _entries.Clear();
+        foreach (var item in scanned)
+            _entries.Add(item);
+        _suppressSelectionChanged = false;
+
+        if (_entries.Count == 0)
+        {
+            _currentIndex = -1;
+            _currentDecoded = null;
+            _secondDecoded = null;
+            MainImage.Source = null;
+            SecondImage.Source = null;
+            SecondImage.IsVisible = false;
+            WelcomePanel.IsVisible = true;
+            BtnPrevOverlay.IsVisible = false;
+            BtnNextOverlay.IsVisible = false;
+            SpeedBadge.IsVisible = false;
+            TxtFileName.Text = "압축 파일에 지원하는 이미지가 없습니다";
+            TxtIndex.Text = "0 / 0";
+            RebuildGridRows();
+            return;
+        }
+
+        WelcomePanel.IsVisible = false;
+        BtnPrevOverlay.IsVisible = _entries.Count > 1;
+        BtnNextOverlay.IsVisible = _entries.Count > 1;
+
+        int startIdx = 0;
+        bool resumed = false;
+        if (startAtEnd)
+        {
+            startIdx = _entries.Count - 1;
+        }
+        else if (_settings.RememberLastPage && _entries.Count >= 5 &&
+                 ReadingHistoryService.TryGetProgress(_currentContainerPath, out var bm) && bm is not null)
+        {
+            int foundIdx = _entries.ToList().FindIndex(e => string.Equals(e.FileName, bm.LastFileName, StringComparison.OrdinalIgnoreCase));
+            startIdx = foundIdx >= 0 ? foundIdx : Math.Clamp(bm.LastIndex, 0, _entries.Count - 1);
+            resumed = startIdx > 0;
+        }
+
+        if (_showGrid) RebuildGridRows();
+        await ShowImageAtAsync(startIdx);
+
+        if (resumed)
+            ShowToast($"이어보기: {startIdx + 1} / {_entries.Count} ({Path.GetFileName(archivePath)})");
+        else
+            ShowToast($"압축 파일 열기: {Path.GetFileName(archivePath)} ({_entries.Count:N0}장)");
     }
 
     #endregion
@@ -303,17 +456,23 @@ public partial class MainWindow : Window
         TxtIndex.Text = $"{index + 1} / {_entries.Count}";
         TxtFileSize.Text = ExifService.FormatFileSize(entry.FileSize);
 
-        // Thumbnail-First: show existing filmstrip thumbnail instantly (0ms) while full image decodes
-        if (!wasCached && entry.Thumbnail is not null)
+        // Thumbnail-First: show existing filmstrip thumbnail instantly (0ms) while full image decodes (single-page mode)
+        if (!wasCached && !_isSpreadMode && entry.Thumbnail is not null)
         {
             _rotationAngle = 0;
             _flipH = false;
             _flipV = false;
-            _isFitMode = true;
+            if (_fitMode == ViewFitMode.Manual) _fitMode = ViewFitMode.Window;
             var thumb = entry.Thumbnail;
+            Canvas.SetLeft(MainImage, 0);
+            Canvas.SetTop(MainImage, 0);
             MainImage.Width = thumb.PixelSize.Width;
             MainImage.Height = thumb.PixelSize.Height;
             MainImage.Source = thumb;
+            SecondImage.IsVisible = false;
+            SecondImage.Source = null;
+            _contentWidth = thumb.PixelSize.Width;
+            _contentHeight = thumb.PixelSize.Height;
             FitImageToViewportForSize(thumb.PixelSize.Width, thumb.PixelSize.Height);
             UpdateBitmapScalingMode(isInteracting: true);
         }
@@ -326,20 +485,96 @@ public partial class MainWindow : Window
             var decoded = await _imageCache.GetOrDecodeAsync(entry.FullPath, ct);
             if (ct.IsCancellationRequested) return;
 
+            DecodedImage? partner = null;
+            bool canTrySpread = _isSpreadMode &&
+                                !(_coverSingle && index == 0) &&
+                                !decoded.IsAnimated &&
+                                decoded.PixelWidth <= decoded.PixelHeight * 1.15 &&
+                                index + 1 < _entries.Count;
+
+            if (canTrySpread)
+            {
+                try
+                {
+                    var p = await _imageCache.GetOrDecodeAsync(_entries[index + 1].FullPath, ct);
+                    if (ct.IsCancellationRequested) return;
+                    if (!p.IsAnimated && p.PixelWidth <= p.PixelHeight * 1.15)
+                        partner = p;
+                }
+                catch (OperationCanceledException) { throw; }
+                catch { partner = null; }
+            }
+
             sw.Stop();
             _currentDecoded = decoded;
+            _secondDecoded = partner;
 
             _rotationAngle = 0;
             _flipH = false;
             _flipV = false;
-            _isFitMode = true;
+            if (_fitMode == ViewFitMode.Manual) _fitMode = ViewFitMode.Window;
 
-            MainImage.Width = decoded.PixelWidth;
-            MainImage.Height = decoded.PixelHeight;
-            MainImage.Source = decoded.Image;
-            FitImageToViewport(isTransition: !wasCached);
+            string archivePrefix = _isArchiveMode && !string.IsNullOrEmpty(_currentContainerPath)
+                ? $"[{Path.GetFileName(_currentContainerPath)}] "
+                : "";
 
-            TxtDimensions.Text = $"{decoded.PixelWidth} × {decoded.PixelHeight}";
+            if (partner is not null)
+            {
+                _currentSpreadCount = 2;
+                var left = _isRtlOrder ? partner : decoded;
+                var right = _isRtlOrder ? decoded : partner;
+                double targetH = Math.Max(left.PixelHeight, right.PixelHeight);
+                double gap = Math.Max(4, targetH * 0.004);
+                double leftW = left.PixelWidth * (targetH / left.PixelHeight);
+                double rightW = right.PixelWidth * (targetH / right.PixelHeight);
+
+                Canvas.SetLeft(MainImage, 0);
+                Canvas.SetTop(MainImage, 0);
+                MainImage.Width = leftW;
+                MainImage.Height = targetH;
+                MainImage.Source = left.Image;
+
+                Canvas.SetLeft(SecondImage, leftW + gap);
+                Canvas.SetTop(SecondImage, 0);
+                SecondImage.Width = rightW;
+                SecondImage.Height = targetH;
+                SecondImage.Source = right.Image;
+                SecondImage.IsVisible = true;
+
+                _contentWidth = leftW + gap + rightW;
+                _contentHeight = targetH;
+
+                TxtIndex.Text = $"{index + 1}-{index + 2} / {_entries.Count}";
+                TxtFileName.Text = $"{archivePrefix}{entry.FileName} + {_entries[index + 1].FileName}";
+                Title = $"{TxtFileName.Text} — FlashView";
+                TxtDimensions.Text = $"{decoded.PixelWidth}×{decoded.PixelHeight} + {partner.PixelWidth}×{partner.PixelHeight}";
+            }
+            else
+            {
+                _currentSpreadCount = 1;
+                Canvas.SetLeft(MainImage, 0);
+                Canvas.SetTop(MainImage, 0);
+                MainImage.Width = decoded.PixelWidth;
+                MainImage.Height = decoded.PixelHeight;
+                MainImage.Source = decoded.Image;
+
+                SecondImage.IsVisible = false;
+                SecondImage.Source = null;
+
+                _contentWidth = decoded.PixelWidth;
+                _contentHeight = decoded.PixelHeight;
+
+                TxtIndex.Text = $"{index + 1} / {_entries.Count}";
+                TxtFileName.Text = $"{archivePrefix}{entry.FileName}";
+                Title = $"{TxtFileName.Text} — FlashView";
+                TxtDimensions.Text = $"{decoded.PixelWidth} × {decoded.PixelHeight}";
+            }
+
+            if (_fitMode == ViewFitMode.Width)
+                FitImageToWidth(isTransition: !wasCached);
+            else
+                FitImageToViewport(isTransition: !wasCached);
+
             TxtDecoder.Text = decoded.DecoderUsed;
             UpdateSpeedBadgeVisibility();
             TxtSpeedBadge.Text = wasCached
@@ -357,6 +592,8 @@ public partial class MainWindow : Window
 
             if (_showExif)
                 _ = LoadExifAsync(entry, decoded);
+
+            SaveCurrentReadingProgress();
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
@@ -427,7 +664,7 @@ public partial class MainWindow : Window
         double panY = (vh / 2.0) - (cy * zoom);
 
         var m = Matrix.CreateScale(zoom, zoom) * Matrix.CreateTranslation(panX, panY);
-        MainImage.RenderTransform = new MatrixTransform(m);
+        SpreadCanvas.RenderTransform = new MatrixTransform(m);
     }
 
     private void FitImageToViewport(bool isTransition = false)
@@ -437,16 +674,42 @@ public partial class MainWindow : Window
         double vh = ViewportGrid.Bounds.Height;
         if (vw <= 1 || vh <= 1) return;
 
+        double cw = _contentWidth > 0 ? _contentWidth : _currentDecoded.PixelWidth;
+        double ch = _contentHeight > 0 ? _contentHeight : _currentDecoded.PixelHeight;
         bool swapped = _rotationAngle is 90 or 270;
-        double imgW = swapped ? _currentDecoded.PixelHeight : _currentDecoded.PixelWidth;
-        double imgH = swapped ? _currentDecoded.PixelWidth : _currentDecoded.PixelHeight;
+        double imgW = swapped ? ch : cw;
+        double imgH = swapped ? cw : ch;
 
         double fitScale = Math.Min(vw / imgW, vh / imgH);
         _zoom = _settings.UpscaleSmallImagesInFit ? fitScale : Math.Min(1.0, fitScale);
         if (_zoom <= 0) _zoom = 1.0;
 
-        _isFitMode = true;
+        _fitMode = ViewFitMode.Window;
         CenterImage();
+        ApplyTransforms(isInteracting: isTransition);
+    }
+
+    private void FitImageToWidth(bool isTransition = false)
+    {
+        if (_currentDecoded is null) return;
+        double vw = ViewportGrid.Bounds.Width;
+        double vh = ViewportGrid.Bounds.Height;
+        if (vw <= 1 || vh <= 1) return;
+
+        double cw = _contentWidth > 0 ? _contentWidth : _currentDecoded.PixelWidth;
+        double ch = _contentHeight > 0 ? _contentHeight : _currentDecoded.PixelHeight;
+        bool swapped = _rotationAngle is 90 or 270;
+        double imgW = swapped ? ch : cw;
+        double imgH = swapped ? cw : ch;
+
+        _zoom = Math.Clamp(vw / imgW, 0.05, 20.0);
+        double cx = cw / 2.0;
+        double cy = ch / 2.0;
+        double dispH = imgH * _zoom;
+        _panX = (vw / 2.0) - (cx * _zoom);
+        _panY = dispH <= vh ? (vh / 2.0) - (cy * _zoom) : (dispH / 2.0) - (cy * _zoom);
+
+        _fitMode = ViewFitMode.Width;
         ApplyTransforms(isInteracting: isTransition);
     }
 
@@ -455,8 +718,8 @@ public partial class MainWindow : Window
         if (_currentDecoded is null) return;
         double vw = ViewportGrid.Bounds.Width;
         double vh = ViewportGrid.Bounds.Height;
-        double cx = _currentDecoded.PixelWidth / 2.0;
-        double cy = _currentDecoded.PixelHeight / 2.0;
+        double cx = (_contentWidth > 0 ? _contentWidth : _currentDecoded.PixelWidth) / 2.0;
+        double cy = (_contentHeight > 0 ? _contentHeight : _currentDecoded.PixelHeight) / 2.0;
         _panX = (vw / 2.0) - (cx * _zoom);
         _panY = (vh / 2.0) - (cy * _zoom);
     }
@@ -468,12 +731,14 @@ public partial class MainWindow : Window
         double vh = ViewportGrid.Bounds.Height;
         if (vw <= 1 || vh <= 1) return;
 
+        double cw = _contentWidth > 0 ? _contentWidth : _currentDecoded.PixelWidth;
+        double ch = _contentHeight > 0 ? _contentHeight : _currentDecoded.PixelHeight;
         bool swapped = _rotationAngle is 90 or 270;
-        double dispW = (swapped ? _currentDecoded.PixelHeight : _currentDecoded.PixelWidth) * _zoom;
-        double dispH = (swapped ? _currentDecoded.PixelWidth : _currentDecoded.PixelHeight) * _zoom;
+        double dispW = (swapped ? ch : cw) * _zoom;
+        double dispH = (swapped ? cw : ch) * _zoom;
 
-        double cx = _currentDecoded.PixelWidth / 2.0;
-        double cy = _currentDecoded.PixelHeight / 2.0;
+        double cx = cw / 2.0;
+        double cy = ch / 2.0;
 
         if (dispW <= vw)
             _panX = (vw / 2.0) - (cx * _zoom);
@@ -496,8 +761,8 @@ public partial class MainWindow : Window
     {
         if (_currentDecoded is null) return;
 
-        double cx = _currentDecoded.PixelWidth / 2.0;
-        double cy = _currentDecoded.PixelHeight / 2.0;
+        double cx = (_contentWidth > 0 ? _contentWidth : _currentDecoded.PixelWidth) / 2.0;
+        double cy = (_contentHeight > 0 ? _contentHeight : _currentDecoded.PixelHeight) / 2.0;
 
         // Matrix: translate(-cx,-cy) -> flip -> rotate -> translate(cx,cy) -> scale(zoom) -> translate(panX,panY)
         var m = Matrix.CreateTranslation(-cx, -cy)
@@ -507,36 +772,35 @@ public partial class MainWindow : Window
                 * Matrix.CreateScale(_zoom, _zoom)
                 * Matrix.CreateTranslation(_panX, _panY);
 
-        MainImage.RenderTransform = new MatrixTransform(m);
+        SpreadCanvas.RenderTransform = new MatrixTransform(m);
         TxtZoom.Text = $"{Math.Round(_zoom * 100)}%";
         UpdateBitmapScalingMode(isInteracting);
     }
 
     private void UpdateBitmapScalingMode(bool isInteracting)
     {
+        BitmapInterpolationMode mode;
         if (_settings.RenderQuality == RenderQualityMode.AlwaysFast)
         {
-            RenderOptions.SetBitmapInterpolationMode(MainImage, BitmapInterpolationMode.LowQuality);
-            return;
+            mode = BitmapInterpolationMode.LowQuality;
         }
-        if (_settings.RenderQuality == RenderQualityMode.AlwaysHigh)
+        else if (_settings.RenderQuality == RenderQualityMode.AlwaysHigh)
         {
-            var highMode = _zoom >= 4.0 ? BitmapInterpolationMode.None : BitmapInterpolationMode.HighQuality;
-            RenderOptions.SetBitmapInterpolationMode(MainImage, highMode);
-            return;
+            mode = _zoom >= 4.0 ? BitmapInterpolationMode.None : BitmapInterpolationMode.HighQuality;
         }
-
-        if (isInteracting)
+        else if (isInteracting)
         {
-            RenderOptions.SetBitmapInterpolationMode(MainImage, BitmapInterpolationMode.LowQuality);
+            mode = BitmapInterpolationMode.LowQuality;
             _qualityTimer.Stop();
             _qualityTimer.Start();
         }
         else
         {
-            var mode = _zoom >= 4.0 ? BitmapInterpolationMode.None : BitmapInterpolationMode.HighQuality;
-            RenderOptions.SetBitmapInterpolationMode(MainImage, mode);
+            mode = _zoom >= 4.0 ? BitmapInterpolationMode.None : BitmapInterpolationMode.HighQuality;
         }
+
+        RenderOptions.SetBitmapInterpolationMode(MainImage, mode);
+        RenderOptions.SetBitmapInterpolationMode(SecondImage, mode);
     }
 
     private void ZoomAtPoint(double factor, Point viewportPoint)
@@ -611,6 +875,7 @@ public partial class MainWindow : Window
             if (LblFilmstrip is not null) LblFilmstrip.IsVisible = showFullLabels;
             if (LblExif is not null) LblExif.IsVisible = showFullLabels;
             if (LblOpen is not null) LblOpen.IsVisible = showOpenLabel;
+            if (LblSpread is not null) LblSpread.IsVisible = showFullLabels;
             UpdateSpeedBadgeVisibility();
         }
 
@@ -638,7 +903,10 @@ public partial class MainWindow : Window
 
     private void Viewport_SizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        if (_isFitMode && _currentDecoded is not null)
+        if (_currentDecoded is null) return;
+        if (_fitMode == ViewFitMode.Width)
+            FitImageToWidth();
+        else if (_fitMode == ViewFitMode.Window)
             FitImageToViewport();
     }
 
@@ -726,26 +994,33 @@ public partial class MainWindow : Window
     private void ViewportContextMenu_Opening(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         bool hasImg = _currentDecoded is not null && _currentIndex >= 0 && _currentIndex < _entries.Count;
+        bool canModifyFile = hasImg && !_isArchiveMode;
         CtxFit.IsEnabled = hasImg;
+        CtxFitWidth.IsEnabled = hasImg;
         CtxActualSize.IsEnabled = hasImg;
+        CtxToggleSpread.Header = _isSpreadMode ? "✓ 두 장 보기 (스프레드)" : "📖 두 장 보기 (스프레드)";
+        CtxToggleRtl.Header = _isRtlOrder ? "✓ 우→좌 읽기 (일본 만화)" : "↔ 우→좌 읽기 (일본 만화)";
+        CtxToggleCoverOffset.Header = _coverSingle ? "✓ 표지 1장 단독 (첫 장)" : "📄 표지 1장 단독 / 페이지 밀기";
+        CtxNextVolume.IsEnabled = !string.IsNullOrEmpty(_currentContainerPath);
+        CtxPrevVolume.IsEnabled = !string.IsNullOrEmpty(_currentContainerPath);
         CtxRotateRight.IsEnabled = hasImg;
         CtxRotateLeft.IsEnabled = hasImg;
         CtxFlipH.IsEnabled = hasImg;
         CtxFlipV.IsEnabled = hasImg;
         CtxCopyPath.IsEnabled = hasImg;
-        CtxEdit.IsEnabled = hasImg;
-        CtxResize.IsEnabled = hasImg;
-        CtxBatchResize.IsEnabled = hasImg && _entries.Count > 1;
+        CtxEdit.IsEnabled = canModifyFile;
+        CtxResize.IsEnabled = canModifyFile;
+        CtxBatchResize.IsEnabled = canModifyFile && _entries.Count > 1;
         CtxSaveAs.IsEnabled = hasImg;
-        CtxSetWallpaper.IsEnabled = hasImg;
-        CtxMove.IsEnabled = hasImg;
-        CtxQuickMove.IsEnabled = hasImg && !string.IsNullOrEmpty(_lastDestinationFolder);
+        CtxSetWallpaper.IsEnabled = canModifyFile;
+        CtxMove.IsEnabled = canModifyFile;
+        CtxQuickMove.IsEnabled = canModifyFile && !string.IsNullOrEmpty(_lastDestinationFolder);
         CtxQuickMove.Header = !string.IsNullOrEmpty(_lastDestinationFolder)
             ? $"'{Path.GetFileName(_lastDestinationFolder)}' 폴더로 즉시 이동"
             : "직전 폴더로 즉시 이동";
-        CtxCopyFile.IsEnabled = hasImg;
-        CtxRename.IsEnabled = hasImg;
-        CtxDelete.IsEnabled = hasImg;
+        CtxCopyFile.IsEnabled = canModifyFile;
+        CtxRename.IsEnabled = canModifyFile;
+        CtxDelete.IsEnabled = canModifyFile;
         CtxRevealExplorer.IsEnabled = hasImg;
     }
 
@@ -794,7 +1069,24 @@ public partial class MainWindow : Window
         if (_settings.Matches(ShortcutActions.OpenOrganizer, key, mods)) { OpenOrganizerWindow(); e.Handled = true; return; }
         if (_settings.Matches(ShortcutActions.EditImage, key, mods)) { await OpenEditDialogAsync(startOnResizeTab: false); e.Handled = true; return; }
         if (_settings.Matches(ShortcutActions.ResizeImage, key, mods)) { await OpenEditDialogAsync(startOnResizeTab: true); e.Handled = true; return; }
+        if (_settings.Matches(ShortcutActions.OpenFolder, key, mods)) { await OpenFolderDialogAsync(); e.Handled = true; return; }
         if (_settings.Matches(ShortcutActions.OpenFile, key, mods)) { await OpenFileDialogAsync(); e.Handled = true; return; }
+        if (_settings.Matches(ShortcutActions.ToggleSpread, key, mods)) { await ToggleSpreadModeAsync(); e.Handled = true; return; }
+        if (_settings.Matches(ShortcutActions.ToggleRtl, key, mods)) { await ToggleRtlOrderAsync(); e.Handled = true; return; }
+        if (_settings.Matches(ShortcutActions.ToggleCoverOffset, key, mods)) { await ToggleCoverOffsetAsync(); e.Handled = true; return; }
+        if (_settings.Matches(ShortcutActions.FitToWidth, key, mods)) { FitImageToWidth(); ShowToast("가로 폭 맞춤"); e.Handled = true; return; }
+        if (_settings.Matches(ShortcutActions.NextVolume, key, mods)) { await NavigateVolumeAsync(+1); e.Handled = true; return; }
+        if (_settings.Matches(ShortcutActions.PrevVolume, key, mods)) { await NavigateVolumeAsync(-1, startAtEndWhenPrev: true); e.Handled = true; return; }
+        if (mods == KeyModifiers.None && key is Key.Up or Key.Down && _currentDecoded is not null &&
+            (_fitMode == ViewFitMode.Width || ((_rotationAngle is 90 or 270 ? _contentWidth : _contentHeight) * _zoom > ViewportGrid.Bounds.Height + 2)))
+        {
+            double stepY = Math.Max(80, ViewportGrid.Bounds.Height * 0.22);
+            _panY += key == Key.Down ? -stepY : stepY;
+            ClampOrCenterPan();
+            ApplyTransforms(isInteracting: true);
+            e.Handled = true;
+            return;
+        }
         if (_settings.Matches(ShortcutActions.CopyPath, key, mods)) { await CopyCurrentPathAsync(); e.Handled = true; return; }
         if (_settings.Matches(ShortcutActions.RevealExplorer, key, mods)) { RevealInExplorer(); e.Handled = true; return; }
         if (_settings.Matches(ShortcutActions.QuickMoveFile, key, mods)) { await MoveOrCopyCurrentAsync(isCopy: false, useLastFolder: true); e.Handled = true; return; }
@@ -853,18 +1145,130 @@ public partial class MainWindow : Window
     private async Task NavigateAsync(int delta)
     {
         if (_entries.Count == 0) return;
-        int next = _currentIndex + delta;
+
+        int next;
+        if (_isSpreadMode)
+        {
+            if (delta > 0)
+            {
+                next = _currentIndex + Math.Max(1, _currentSpreadCount);
+            }
+            else
+            {
+                if (_coverSingle && _currentIndex == 1)
+                    next = 0;
+                else
+                    next = _currentIndex - 2;
+
+                if (next < 0 && _currentIndex > 0)
+                    next = 0;
+            }
+        }
+        else
+        {
+            next = _currentIndex + delta;
+        }
+
         if (next < 0)
         {
+            if (_settings.AutoAdvanceVolume && !string.IsNullOrEmpty(_currentContainerPath))
+            {
+                if (await NavigateVolumeAsync(-1, startAtEndWhenPrev: true))
+                    return;
+            }
             if (!_settings.LoopNavigation) { ShowToast("첫 번째 사진입니다"); return; }
             next = _entries.Count - 1;
         }
         else if (next >= _entries.Count)
         {
+            if (_settings.AutoAdvanceVolume && !string.IsNullOrEmpty(_currentContainerPath))
+            {
+                if (await NavigateVolumeAsync(+1))
+                    return;
+            }
             if (!_settings.LoopNavigation) { ShowToast("마지막 사진입니다"); return; }
             next = 0;
         }
+
         await ShowImageAtAsync(next);
+    }
+
+    private async Task<bool> NavigateVolumeAsync(int delta, bool startAtEndWhenPrev = false)
+    {
+        if (string.IsNullOrEmpty(_currentContainerPath)) return false;
+
+        var volumes = await Task.Run(() => ArchiveImageService.GetSiblingVolumes(_currentContainerPath));
+        if (volumes.Count <= 1) return false;
+
+        string currentNorm = Path.GetFullPath(_currentContainerPath)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        int idx = volumes.FindIndex(v => string.Equals(
+            v.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            currentNorm,
+            StringComparison.OrdinalIgnoreCase));
+        if (idx < 0) return false;
+
+        int targetIdx = idx + delta;
+        if (targetIdx < 0)
+        {
+            ShowToast("첫 번째 권(폴더)입니다");
+            return false;
+        }
+        if (targetIdx >= volumes.Count)
+        {
+            ShowToast("마지막 권(폴더)입니다");
+            return false;
+        }
+
+        string nextVol = volumes[targetIdx];
+        if (ArchiveImageService.IsArchiveFile(nextVol))
+            await LoadArchiveAsync(nextVol, startAtEnd: delta < 0 && startAtEndWhenPrev);
+        else
+            await LoadFolderAsync(nextVol, targetFile: null, startAtEnd: delta < 0 && startAtEndWhenPrev);
+
+        ShowToast($"권 이동: {Path.GetFileName(nextVol)} ({targetIdx + 1}/{volumes.Count})");
+        return true;
+    }
+
+    private async Task ToggleSpreadModeAsync()
+    {
+        _isSpreadMode = !_isSpreadMode;
+        BtnToggleSpread.IsChecked = _isSpreadMode;
+        _settings.ComicSpreadMode = _isSpreadMode;
+        SettingsService.Save(_settings);
+        ShowToast(_isSpreadMode ? "두 장 보기 (스프레드) ON" : "한 장 보기 ON");
+        if (_currentIndex >= 0) await ShowImageAtAsync(_currentIndex);
+    }
+
+    private async Task ToggleRtlOrderAsync()
+    {
+        _isRtlOrder = !_isRtlOrder;
+        _settings.ComicRtlOrder = _isRtlOrder;
+        SettingsService.Save(_settings);
+        ShowToast(_isRtlOrder ? "읽기 방향: 우 → 좌 (일본 만화)" : "읽기 방향: 좌 → 우 (일반)");
+        if (_isSpreadMode && _currentIndex >= 0) await ShowImageAtAsync(_currentIndex);
+    }
+
+    private async Task ToggleCoverOffsetAsync()
+    {
+        _coverSingle = !_coverSingle;
+        _settings.ComicCoverSingle = _coverSingle;
+        SettingsService.Save(_settings);
+        ShowToast(_coverSingle ? "표지 1장 단독 보기 ON" : "표지 포함 2장 묶기 ON");
+        if (_isSpreadMode && _currentIndex >= 0) await ShowImageAtAsync(_currentIndex);
+    }
+
+    private async Task OpenFolderDialogAsync()
+    {
+        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "폴더 열기 (만화책 · 하위 폴더 자동 포함)",
+            AllowMultiple = false
+        });
+        if (folders.Count == 0) return;
+        string? folderPath = folders[0].TryGetLocalPath();
+        if (!string.IsNullOrWhiteSpace(folderPath))
+            await OpenPathAsync(folderPath);
     }
 
     #endregion
@@ -984,6 +1388,7 @@ public partial class MainWindow : Window
     private async Task RequestDeleteCurrentAsync()
     {
         if (_currentIndex < 0 || _currentIndex >= _entries.Count) return;
+        if (_isArchiveMode) { ShowToast("압축 파일 내부 이미지는 삭제할 수 없습니다"); return; }
         if (_settings.ConfirmBeforeDelete)
         {
             TxtDeleteConfirmMsg.Text = $"'{_entries[_currentIndex].FileName}' 파일을 휴지통으로 이동할까요?";
@@ -1037,6 +1442,7 @@ public partial class MainWindow : Window
     private async Task MoveOrCopyCurrentAsync(bool isCopy, bool useLastFolder)
     {
         if (_currentIndex < 0 || _currentIndex >= _entries.Count) return;
+        if (_isArchiveMode) { ShowToast("압축 파일 내부 이미지는 이동/복사할 수 없습니다 (다른 이름으로 저장 사용)"); return; }
         var entry = _entries[_currentIndex];
 
         string? targetFolder = useLastFolder ? _lastDestinationFolder : null;
@@ -1102,6 +1508,7 @@ public partial class MainWindow : Window
     private void OpenRenameOverlay()
     {
         if (_currentIndex < 0 || _currentIndex >= _entries.Count) return;
+        if (_isArchiveMode) { ShowToast("압축 파일 내부 이미지는 이름을 변경할 수 없습니다"); return; }
         TxtRenameInput.Text = _entries[_currentIndex].FileName;
         RenameOverlay.IsVisible = true;
         TxtRenameInput.Focus();
@@ -1150,7 +1557,10 @@ public partial class MainWindow : Window
     private void RevealInExplorer()
     {
         if (_currentIndex < 0 || _currentIndex >= _entries.Count) return;
-        FileOperationService.RevealInFileManager(_entries[_currentIndex].FullPath);
+        string target = _isArchiveMode && !string.IsNullOrEmpty(_currentContainerPath)
+            ? _currentContainerPath
+            : _entries[_currentIndex].FullPath;
+        FileOperationService.RevealInFileManager(target);
     }
 
     private async Task OpenFileDialogAsync()
@@ -1241,7 +1651,29 @@ public partial class MainWindow : Window
 
         try
         {
-            if (string.Equals(Path.GetExtension(destPath), Path.GetExtension(entry.FullPath), StringComparison.OrdinalIgnoreCase))
+            if (entry.IsArchiveEntry && ArchiveImageService.TryParseVirtualPath(entry.FullPath, out string archPath, out string entName))
+            {
+                byte[]? bytes = await Task.Run(() => ArchiveImageService.ReadEntryBytes(archPath, entName));
+                if (bytes is null)
+                {
+                    ShowToast("압축 파일에서 이미지를 읽을 수 없습니다");
+                    return;
+                }
+                if (string.Equals(Path.GetExtension(destPath), Path.GetExtension(entry.FileName), StringComparison.OrdinalIgnoreCase))
+                {
+                    await File.WriteAllBytesAsync(destPath, bytes);
+                }
+                else
+                {
+                    await Task.Run(() =>
+                    {
+                        using var img = new MagickImage(bytes);
+                        img.AutoOrient();
+                        img.Write(destPath);
+                    });
+                }
+            }
+            else if (string.Equals(Path.GetExtension(destPath), Path.GetExtension(entry.FullPath), StringComparison.OrdinalIgnoreCase))
             {
                 File.Copy(entry.FullPath, destPath, overwrite: true);
             }
@@ -1396,6 +1828,11 @@ public partial class MainWindow : Window
             ShowToast("먼저 이미지를 열어주세요");
             return;
         }
+        if (_isArchiveMode)
+        {
+            ShowToast("압축 파일 내부 이미지는 편집할 수 없습니다");
+            return;
+        }
 
         var entry = _entries[_currentIndex];
         var win = new EditWindow(entry.FullPath, entry, _entries, startOnResizeTab);
@@ -1435,6 +1872,11 @@ public partial class MainWindow : Window
             ShowToast("먼저 이미지를 열어주세요");
             return;
         }
+        if (_isArchiveMode)
+        {
+            ShowToast("압축 파일 내부 이미지는 편집할 수 없습니다");
+            return;
+        }
 
         var entry = _entries[_currentIndex];
         var win = new ResizeWindow(entry, _entries, _currentDecoded.PixelWidth, _currentDecoded.PixelHeight, startInBatchMode: true);
@@ -1449,6 +1891,13 @@ public partial class MainWindow : Window
     private async void BtnBatchResize_Click(object? sender, RoutedEventArgs e) => await OpenResizeDialogAsync(startInBatchMode: true);
 
     private async void BtnOpenFile_Click(object? sender, RoutedEventArgs e) => await OpenFileDialogAsync();
+    private async void BtnOpenFolder_Click(object? sender, RoutedEventArgs e) => await OpenFolderDialogAsync();
+    private async void BtnToggleSpread_Click(object? sender, RoutedEventArgs e) => await ToggleSpreadModeAsync();
+    private async void BtnToggleRtl_Click(object? sender, RoutedEventArgs e) => await ToggleRtlOrderAsync();
+    private async void BtnToggleCoverOffset_Click(object? sender, RoutedEventArgs e) => await ToggleCoverOffsetAsync();
+    private void BtnFitWidth_Click(object? sender, RoutedEventArgs e) { FitImageToWidth(); ShowToast("가로 폭 맞춤"); }
+    private async void BtnNextVolume_Click(object? sender, RoutedEventArgs e) => await NavigateVolumeAsync(+1);
+    private async void BtnPrevVolume_Click(object? sender, RoutedEventArgs e) => await NavigateVolumeAsync(-1, startAtEndWhenPrev: true);
     private void BtnRotateLeft_Click(object? sender, RoutedEventArgs e) => RotateBy(-90);
     private void BtnRotateRight_Click(object? sender, RoutedEventArgs e) => RotateBy(90);
     private void BtnFlipH_Click(object? sender, RoutedEventArgs e) { _flipH = !_flipH; ApplyTransforms(false); ShowToast("좌우 반전"); }

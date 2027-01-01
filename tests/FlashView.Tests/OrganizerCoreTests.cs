@@ -567,4 +567,88 @@ public sealed class OrganizerCoreTests
             try { Directory.Delete(workDir, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void ComicReader_Archive_Subfolder_SiblingVolumes_And_ReadingHistory_Work()
+    {
+        EnsureAvaloniaInitialized();
+        string workDir = Path.Combine(Path.GetTempPath(), $"FlashView_Comic_{Guid.NewGuid():N}");
+        string vol1Dir = Path.Combine(workDir, "01권");
+        string vol10Dir = Path.Combine(workDir, "10권");
+        string vol2Cbz = Path.Combine(workDir, "02권.cbz");
+        string historyPath = Path.Combine(workDir, "reading_history.json");
+        Directory.CreateDirectory(vol1Dir);
+        Directory.CreateDirectory(vol10Dir);
+
+        try
+        {
+            // Create sample images (plus a landscape-stored JPEG with EXIF Orientation=6 saved as UPPERCASE .JPG)
+            string tempPortrait = Path.Combine(workDir, "_tmp_portrait.JPG");
+            using (var img = new MagickImage(new MagickColor("#3B82F6"), 320, 240))
+            {
+                img.Format = MagickFormat.Jpeg;
+                img.Write(Path.Combine(vol1Dir, "001.jpg"));
+                img.Write(Path.Combine(vol1Dir, "002.jpg"));
+                img.Write(Path.Combine(vol10Dir, "001.jpg"));
+            }
+            using (var portrait = new MagickImage(new MagickColor("#10B981"), 400, 200))
+            {
+                var exif = new ExifProfile();
+                exif.SetValue(ExifTag.Orientation, (ushort)6);
+                portrait.SetProfile(exif);
+                portrait.Orientation = OrientationType.RightTop;
+                portrait.Format = MagickFormat.Jpeg;
+                portrait.Write(tempPortrait);
+            }
+
+            // Create 02권.cbz with 01.jpg and uppercase 02.JPG (portrait EXIF=6)
+            using (var zip = System.IO.Compression.ZipFile.Open(vol2Cbz, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                System.IO.Compression.ZipFileExtensions.CreateEntryFromFile(zip, Path.Combine(vol1Dir, "001.jpg"), "01.jpg");
+                System.IO.Compression.ZipFileExtensions.CreateEntryFromFile(zip, tempPortrait, "02.JPG");
+            }
+            File.Delete(tempPortrait);
+
+            // 1. Recursive subfolder scan preserves natural volume/page order (01권 before 10권)
+            var recursive = Services.FolderScannerService.ScanFolder(workDir, includeSubdirectories: true);
+            Assert.Equal(3, recursive.Count);
+            Assert.Equal("01권", Path.GetFileName(Path.GetDirectoryName(recursive[0].FullPath)));
+            Assert.Equal("10권", Path.GetFileName(Path.GetDirectoryName(recursive[2].FullPath)));
+
+            // 2. Archive scan returns 2 natural-sorted entries with IsArchiveEntry=true
+            var archEntries = Services.ArchiveImageService.ScanArchive(vol2Cbz);
+            Assert.Equal(2, archEntries.Count);
+            Assert.All(archEntries, e => Assert.True(e.IsArchiveEntry));
+            Assert.Equal("01.jpg", archEntries[0].FileName);
+            Assert.Equal("02.JPG", archEntries[1].FileName);
+
+            // 3. Direct in-memory decode & thumbnail from .cbz virtual path (+ uppercase .JPG AutoOrient!)
+            var fullPortrait = Services.ImageDecoderService.DecodeFull(archEntries[1].FullPath);
+            Assert.Equal(200, fullPortrait.PixelWidth);
+            Assert.Equal(400, fullPortrait.PixelHeight);
+            Assert.Contains("AutoOrient", fullPortrait.DecoderUsed);
+
+            using var thumbPortrait = Services.ImageDecoderService.DecodeThumbnail(archEntries[1].FullPath, 128);
+            Assert.NotNull(thumbPortrait);
+            Assert.True(thumbPortrait!.PixelSize.Height > thumbPortrait.PixelSize.Width);
+
+            // 4. Sibling volume natural ordering mixes folders & archives cleanly: 01권 -> 02권.cbz -> 10권
+            var siblings = Services.ArchiveImageService.GetSiblingVolumes(vol1Dir);
+            Assert.Equal(3, siblings.Count);
+            Assert.Equal("01권", Path.GetFileName(siblings[0]));
+            Assert.Equal("02권.cbz", Path.GetFileName(siblings[1]));
+            Assert.Equal("10권", Path.GetFileName(siblings[2]));
+
+            // 5. ReadingHistoryService round-trip
+            Services.ReadingHistoryService.SaveProgress(vol2Cbz, "02.JPG", 1, historyPath);
+            Assert.True(Services.ReadingHistoryService.TryGetProgress(vol2Cbz, out var bm, historyPath));
+            Assert.NotNull(bm);
+            Assert.Equal("02.JPG", bm!.LastFileName);
+            Assert.Equal(1, bm.LastIndex);
+        }
+        finally
+        {
+            try { Directory.Delete(workDir, recursive: true); } catch { }
+        }
+    }
 }

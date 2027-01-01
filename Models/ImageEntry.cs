@@ -12,6 +12,8 @@ public sealed class ImageEntry : INotifyPropertyChanged
     public string Extension { get; }
     public long FileSize { get; }
     public DateTime LastWriteTime { get; }
+    public bool IsArchiveEntry { get; }
+    public string? ArchivePath { get; }
 
     private Bitmap? _thumbnail;
     public Bitmap? Thumbnail
@@ -48,6 +50,26 @@ public sealed class ImageEntry : INotifyPropertyChanged
         Extension = info.Extension.ToUpperInvariant().TrimStart('.');
         FileSize = info.Length;
         LastWriteTime = info.LastWriteTime;
+        IsArchiveEntry = false;
+        ArchivePath = null;
+    }
+
+    public ImageEntry(
+        string fullPath,
+        string fileName,
+        string extension,
+        long fileSize,
+        DateTime lastWriteTime,
+        bool isArchiveEntry = false,
+        string? archivePath = null)
+    {
+        FullPath = fullPath;
+        FileName = fileName;
+        Extension = extension;
+        FileSize = fileSize;
+        LastWriteTime = lastWriteTime;
+        IsArchiveEntry = isArchiveEntry;
+        ArchivePath = archivePath;
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

@@ -23,18 +23,19 @@ public static class FolderScannerService
         return !string.IsNullOrEmpty(ext) && SupportedExtensions.Contains(ext);
     }
 
-    public static List<ImageEntry> ScanFolder(string folderPath)
+    public static List<ImageEntry> ScanFolder(string folderPath, bool includeSubdirectories = false)
     {
         if (!Directory.Exists(folderPath))
             return [];
 
-        var dirInfo = new DirectoryInfo(folderPath);
+        string rootFull = Path.GetFullPath(folderPath);
+        var dirInfo = new DirectoryInfo(rootFull);
         var entries = new List<ImageEntry>(256);
 
         var options = new EnumerationOptions
         {
             IgnoreInaccessible = true,
-            RecurseSubdirectories = false,
+            RecurseSubdirectories = includeSubdirectories,
             AttributesToSkip = FileAttributes.Hidden | FileAttributes.System
         };
 
@@ -46,8 +47,46 @@ public static class FolderScannerService
             }
         }
 
-        entries.Sort((a, b) => NaturalSortComparer.Instance.Compare(a.FileName, b.FileName));
+        if (includeSubdirectories)
+        {
+            entries.Sort((a, b) => NaturalSortComparer.Instance.Compare(
+                Path.GetRelativePath(rootFull, a.FullPath),
+                Path.GetRelativePath(rootFull, b.FullPath)));
+        }
+        else
+        {
+            entries.Sort((a, b) => NaturalSortComparer.Instance.Compare(a.FileName, b.FileName));
+        }
+
         return entries;
+    }
+
+    public static bool HasAnySupportedImage(string folderPath, bool includeSubdirectories = true)
+    {
+        if (!Directory.Exists(folderPath))
+            return false;
+
+        try
+        {
+            var dirInfo = new DirectoryInfo(folderPath);
+            var options = new EnumerationOptions
+            {
+                IgnoreInaccessible = true,
+                RecurseSubdirectories = includeSubdirectories,
+                AttributesToSkip = FileAttributes.Hidden | FileAttributes.System
+            };
+            foreach (var file in dirInfo.EnumerateFiles("*", options))
+            {
+                if (SupportedExtensions.Contains(file.Extension))
+                    return true;
+            }
+        }
+        catch
+        {
+            // Ignore inaccessible directories
+        }
+
+        return false;
     }
 
     public static string BuildOpenFileFilter()

@@ -26,37 +26,56 @@ public static class ExifService
         info.BasicRows.Add(new ExifRow { Label = "파일 크기", Value = FormatFileSize(entry.FileSize) });
         info.BasicRows.Add(new ExifRow { Label = "형식", Value = entry.Extension });
         info.BasicRows.Add(new ExifRow { Label = "수정 날짜", Value = entry.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss") });
-        info.BasicRows.Add(new ExifRow { Label = "폴더", Value = Path.GetDirectoryName(entry.FullPath) ?? "" });
+        if (entry.IsArchiveEntry)
+            info.BasicRows.Add(new ExifRow { Label = "압축 파일", Value = Path.GetFileName(entry.ArchivePath ?? entry.FullPath) });
+        else
+            info.BasicRows.Add(new ExifRow { Label = "폴더", Value = Path.GetDirectoryName(entry.FullPath) ?? "" });
 
         if (ct.IsCancellationRequested) return info;
 
         try
         {
             IReadOnlyList<MetadataExtractor.Directory>? directories = null;
-            byte[]? header = ImageDecoderService.ReadHeaderBuffer(entry.FullPath, 128 * 1024, out int read);
-            if (header is not null)
+            if (entry.IsArchiveEntry && ArchiveImageService.TryParseVirtualPath(entry.FullPath, out string archPath, out string entName))
             {
-                try
+                byte[]? bytes = ArchiveImageService.ReadEntryBytes(archPath, entName);
+                if (bytes is not null && bytes.Length > 0)
                 {
-                    if (read > 0)
-                    {
-                        using var ms = new MemoryStream(header, 0, read, writable: false);
-                        directories = ImageMetadataReader.ReadMetadata(ms);
-                    }
+                    using var ms = new MemoryStream(bytes, writable: false);
+                    directories = ImageMetadataReader.ReadMetadata(ms);
                 }
-                catch
+                else
                 {
-                    directories = null;
-                }
-                finally
-                {
-                    System.Buffers.ArrayPool<byte>.Shared.Return(header);
+                    return info;
                 }
             }
-
-            if (directories is null || !directories.OfType<ExifIfd0Directory>().Any() && !directories.OfType<ExifSubIfdDirectory>().Any())
+            else
             {
-                directories = ImageMetadataReader.ReadMetadata(entry.FullPath);
+                byte[]? header = ImageDecoderService.ReadHeaderBuffer(entry.FullPath, 128 * 1024, out int read);
+                if (header is not null)
+                {
+                    try
+                    {
+                        if (read > 0)
+                        {
+                            using var ms = new MemoryStream(header, 0, read, writable: false);
+                            directories = ImageMetadataReader.ReadMetadata(ms);
+                        }
+                    }
+                    catch
+                    {
+                        directories = null;
+                    }
+                    finally
+                    {
+                        System.Buffers.ArrayPool<byte>.Shared.Return(header);
+                    }
+                }
+
+                if (directories is null || !directories.OfType<ExifSubIfdDirectory>().Any())
+                {
+                    directories = ImageMetadataReader.ReadMetadata(entry.FullPath);
+                }
             }
 
             var ifd0 = directories.OfType<ExifIfd0Directory>().FirstOrDefault();

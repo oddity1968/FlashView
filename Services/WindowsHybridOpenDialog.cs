@@ -138,10 +138,11 @@ public static class WindowsHybridOpenDialog
             Marshal.ThrowExceptionForHR(dialog.SetOptions(desired));
         }
 
-        string allPatterns = string.Join(";", FolderScannerService.SupportedExtensions.Select(e => "*" + e));
+        string allPatterns = string.Join(";", FolderScannerService.SupportedExtensions.Select(e => "*" + e)) + ";*.zip;*.cbz";
         var filters = new[]
         {
-            new ComDlgFilterSpec { pszName = "모든 지원 이미지", pszSpec = allPatterns },
+            new ComDlgFilterSpec { pszName = "모든 지원 이미지 · 만화 압축 (*.zip;*.cbz)", pszSpec = allPatterns },
+            new ComDlgFilterSpec { pszName = "만화/압축 파일 (*.zip;*.cbz)", pszSpec = "*.zip;*.cbz" },
             new ComDlgFilterSpec { pszName = "모든 파일 (*.*)", pszSpec = "*.*" }
         };
         Marshal.ThrowExceptionForHR(dialog.SetFileTypes((uint)filters.Length, filters));

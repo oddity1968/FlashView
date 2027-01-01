@@ -80,6 +80,26 @@
 
                         <Border Classes="settingCard">
                             <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0" MaxWidth="540">
+                                    <TextBlock Text="폴더·압축 끝에서 다음 권 자동 이동" FontSize="14" FontWeight="SemiBold"/>
+                                    <TextBlock Text="마지막 페이지에서 다음을 누르면 형제 폴더 또는 다음 .zip/.cbz 권으로 자동 이동합니다." FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                </StackPanel>
+                                <CheckBox x:Name="ChkAutoAdvanceVolume" Grid.Column="1" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+
+                        <Border Classes="settingCard">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0" MaxWidth="540">
+                                    <TextBlock Text="폴더·만화책 마지막 읽은 페이지 이어보기" FontSize="14" FontWeight="SemiBold"/>
+                                    <TextBlock Text="5장 이상의 폴더나 .zip/.cbz 만화책을 다시 열 때 마지막 보던 페이지로 바로 이동합니다." FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                </StackPanel>
+                                <CheckBox x:Name="ChkRememberLastPage" Grid.Column="1" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+
+                        <Border Classes="settingCard">
+                            <Grid ColumnDefinitions="*,Auto">
                                 <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
                                     <TextBlock Text="시작 시 하단 필름스트립 표시" FontSize="14" FontWeight="SemiBold"/>
                                     <TextBlock Text="앱을 열 때 하단 썸네일 바를 기본으로 표시합니다." FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,0"/>

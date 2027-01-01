@@ -26,7 +26,7 @@
                 <!-- Left: Logo, One-Click Open & Image Controls -->
                 <StackPanel x:Name="LeftToolbarPanel" Grid.Column="0" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center" Spacing="3" SizeChanged="Toolbar_SizeChanged">
                     <Image Source="avares://FlashView/Assets/flashview.png" Width="24" Height="24" Margin="2,0,8,0" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality"/>
-                    <Button Classes="iconBtn" Click="BtnOpenFile_Click" ToolTip.Tip="사진 열기 — 1장 선택 시 폴더 전체 로드, 다중 선택 시 선택한 사진만 보기 (Ctrl+O)">
+                    <Button Classes="iconBtn" Click="BtnOpenFile_Click" ToolTip.Tip="열기 — 사진 · 폴더 · 만화 압축(.zip/.cbz) (Ctrl+O)">
                         <StackPanel Orientation="Horizontal" Spacing="4">
                             <TextBlock Text="📂"/>
                             <TextBlock x:Name="LblOpen" Text="열기" FontWeight="SemiBold"/>
@@ -54,6 +54,12 @@
                     <Button Classes="iconBtn" Click="BtnActualSize_Click" ToolTip.Tip="원본 크기 100% (1)">
                         <TextBlock Text="1:1"/>
                     </Button>
+                    <ToggleButton x:Name="BtnToggleSpread" Classes="toggleIconBtn" Click="BtnToggleSpread_Click" ToolTip.Tip="두 장 보기 / 만화책 모드 (D) · 우→좌 전환 (B) · 표지 밀기 (Shift+D)">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <TextBlock Text="📖"/>
+                            <TextBlock x:Name="LblSpread" Text="2쪽"/>
+                        </StackPanel>
+                    </ToggleButton>
                 </StackPanel>
 
                 <!-- Center: Constrained to remaining space (*), balanced to true window center -->
@@ -157,8 +163,19 @@
                 <Grid.ContextMenu>
                     <ContextMenu x:Name="ViewportContextMenu" Opening="ViewportContextMenu_Opening">
                         <MenuItem x:Name="CtxFit" Header="창에 맞추기" InputGesture="F" Click="BtnFit_Click"/>
+                        <MenuItem x:Name="CtxFitWidth" Header="가로 폭 맞춤 (웹툰/만화)" InputGesture="W" Click="BtnFitWidth_Click"/>
                         <MenuItem x:Name="CtxActualSize" Header="원본 크기 (100%)" InputGesture="D1" Click="BtnActualSize_Click"/>
                         <MenuItem x:Name="CtxFullscreen" Header="전체화면 전환" InputGesture="F11" Click="BtnFullscreen_Click"/>
+                        <Separator/>
+                        <MenuItem Header="📖 만화책 / 폴더 보기">
+                            <MenuItem Header="📁 폴더 열기 (하위 폴더 포함)..." InputGesture="Ctrl+Shift+O" Click="BtnOpenFolder_Click"/>
+                            <MenuItem x:Name="CtxToggleSpread" Header="📖 두 장 보기 (스프레드)" InputGesture="D" Click="BtnToggleSpread_Click"/>
+                            <MenuItem x:Name="CtxToggleRtl" Header="↔ 우→좌 읽기 (일본 만화)" InputGesture="B" Click="BtnToggleRtl_Click"/>
+                            <MenuItem x:Name="CtxToggleCoverOffset" Header="📄 표지 1장 단독 / 페이지 밀기" InputGesture="Shift+D" Click="BtnToggleCoverOffset_Click"/>
+                            <Separator/>
+                            <MenuItem x:Name="CtxNextVolume" Header="⏭ 다음 권 (다음 폴더/ZIP)" InputGesture="Ctrl+PageDown" Click="BtnNextVolume_Click"/>
+                            <MenuItem x:Name="CtxPrevVolume" Header="⏮ 이전 권 (이전 폴더/ZIP)" InputGesture="Ctrl+PageUp" Click="BtnPrevVolume_Click"/>
+                        </MenuItem>
                         <Separator/>
                         <MenuItem x:Name="CtxRotateRight" Header="오른쪽으로 90° 회전" InputGesture="R" Click="BtnRotateRight_Click"/>
                         <MenuItem x:Name="CtxRotateLeft" Header="왼쪽으로 90° 회전" InputGesture="L" Click="BtnRotateLeft_Click"/>
@@ -189,10 +206,15 @@
                 </Grid.ContextMenu>
 
                 <Canvas x:Name="ImageCanvas" Background="Transparent" IsHitTestVisible="False">
-                    <Image x:Name="MainImage"
-                           Stretch="Fill"
-                           RenderTransformOrigin="0%,0%"
-                           RenderOptions.BitmapInterpolationMode="HighQuality"/>
+                    <Canvas x:Name="SpreadCanvas" RenderTransformOrigin="0%,0%" Background="Transparent">
+                        <Image x:Name="MainImage"
+                               Stretch="Fill"
+                               RenderOptions.BitmapInterpolationMode="HighQuality"/>
+                        <Image x:Name="SecondImage"
+                               Stretch="Fill"
+                               IsVisible="False"
+                               RenderOptions.BitmapInterpolationMode="HighQuality"/>
+                    </Canvas>
                 </Canvas>
 
                 <!-- Welcome Panel (Unified card style matching Smart Organizer) -->
@@ -204,11 +226,11 @@
                             <Image Source="avares://FlashView/Assets/flashview.png" Width="68" Height="68" HorizontalAlignment="Center"
                                    RenderOptions.BitmapInterpolationMode="HighQuality"/>
                             <TextBlock Text="FlashView" FontSize="24" FontWeight="Bold" HorizontalAlignment="Center"/>
-                            <TextBlock Text="사진이나 폴더를 여기로 끌어다 놓아 바로 감상하세요"
+                            <TextBlock Text="사진 · 폴더 · 만화책(.zip / .cbz)을 여기로 끌어다 놓아 바로 감상하세요"
                                        FontSize="13.5" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center"
                                        TextWrapping="Wrap" TextAlignment="Center"/>
                             <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center" Margin="0,4,0,2">
-                                <Button Content="📂 사진 열기 (Ctrl+O)" Click="BtnOpenFile_Click" Classes="primaryBtn" Padding="18,9" Focusable="False"/>
+                                <Button Content="📂 열기 (Ctrl+O)" Click="BtnOpenFile_Click" Classes="primaryBtn" Padding="18,9" Focusable="False"/>
                                 <Button Content="🗂 스마트 사진 정리 (Ctrl+G)" Click="BtnOrganizer_Click" Classes="secondaryBtn" Padding="16,9" Focusable="False"/>
                             </StackPanel>
                             <TextBlock Text="JPG · PNG · WebP · HEIC · AVIF · GIF · RAW(ARW/CR2/CR3/NEF/DNG) · PSD · TIFF"
@@ -378,6 +400,14 @@
                                             <TextBlock Text="⚡ 초고속 사진 뷰어 &amp; 탐색" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"/>
                                             <TextBlock FontSize="12.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" LineHeight="20"
                                                        Text="• Skia 네이티브 + Magick.NET Q8 듀얼 엔진, 128KB 헤더 고속 EXIF 파싱, RAW 내장 JPEG 프리뷰 즉시 표시, 방향 예측 백그라운드 프리페치로 대용량·연사 사진도 빠르게 전환됩니다.&#x0a;• 하단 필름스트립(T)은 EXIF 내장 썸네일을 우선 추출하고, 큰 사진이 열릴 때 I/O 우선순위를 양보하며 썸네일을 먼저 즉시 표시(Thumbnail-First)해 지연을 최소화합니다.&#x0a;• 지원 포맷: JPG, PNG, WebP, HEIC/HEIF, AVIF, JXL, 애니메이션 GIF/WebP, 카메라 RAW(CR2/CR3/NEF/ARW/DNG 등), PSD, TIFF&#x0a;• 마우스 휠로 커서 위치 기준 확대/축소, 더블클릭으로 '창 맞춤 ↔ 100% 원본' 전환, 전체 그리드(G)·EXIF 촬영 정보(I) 패널을 제공합니다."/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Classes="settingCard" Margin="0">
+                                        <StackPanel Spacing="4">
+                                            <TextBlock Text="📖 폴더 열기 · 압축 파일(.zip/.cbz) · 만화책 보기 모드" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"/>
+                                            <TextBlock FontSize="12.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" LineHeight="20"
+                                                       Text="• 📁 폴더 열기 (Ctrl+Shift+O): 상위 폴더에 이미지가 없으면 하위 폴더(01권→02권 등)까지 자연 정렬로 한 번에 불러오며, 폴더 안에 압축 파일만 있어도 자동으로 첫 권을 엽니다.&#x0a;• 압축 해제 없이 바로 보기: .zip / .cbz 만화 압축 파일을 열기(Ctrl+O) 또는 드래그 앤 드롭으로 즉시 감상할 수 있으며, 권 끝에서 다음/이전 형제 폴더·압축 파일로 자동 이동합니다(Ctrl+PgDn / Ctrl+PgUp).&#x0a;• 만화책·웹툰 전용 모드: 두 장 보기(D), 우→좌 일본 만화 읽기 방향(B), 표지 1장 단독/페이지 밀기(Shift+D), 가로 폭 맞춤(W, ↑/↓ 스크롤)을 지원합니다.&#x0a;• 이어보기: 5장 이상의 폴더·만화책은 마지막으로 보던 페이지를 자동으로 기억해 다시 열 때 바로 이어서 보여줍니다."/>
                                         </StackPanel>
                                     </Border>
 
