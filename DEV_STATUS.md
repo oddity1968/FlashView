@@ -3,7 +3,7 @@
 > **이 파일은 PC를 옮겨 다닐 때 작업을 즉시 이어가기 위한 단일 기준 문서(Single Source of Truth)입니다.**
 > 작업을 마치고 푸시하기 전 반드시 최신 상태로 업데이트하세요.
 
-- **현재 개발 버전**: `v1.4.6` (`.NET 10`, `Avalonia 11.2.3`)
+- **현재 개발 버전**: `v1.4.7` (`.NET 10`, `Avalonia 11.2.3`)
 - **최종 업데이트**: `2027-01-01`
 - **기준 아키텍처**: `Core 통합형 + 선택형 로컬 AI 모듈`
 
@@ -32,14 +32,15 @@
   - `탐색·필터` / `중복·유사 나란히 비교(동기화 확대)` / `고속 키보드 선별(P/X/U, 1~5, 6~9, 태그)` / `폴더·이름 정리(Dry-Run & Undo)`
   - 메인 뷰어 폴더 바로가기 스캔 연동, 폴더 드래그 앤 드롭, 우클릭 컨텍스트 메뉴, `🧠 AI 분석` 원클릭 실행 & `🧩 AI·확장` 모달
   - **이음오피스 스타일 인디고 디자인 시스템 & 2단 헤더 UI 개편** (`App.axaml`, `MainWindow.axaml`, `OrganizerWindow.axaml` — 시작 카드, 스캔 전 사이드바 자동 숨김, `ToggleButton.secondaryBtn` 곡률 통일, `2. 저장할 위치` 용어 개선)
-  - **FFmpeg 원클릭 PowerShell/Homebrew 자동 설치** (`AiModuleManager.InstallFfmpegAsync`) 및 **`{Type}` 확장자 직접 폴더명(`ARW`/`JPG`/`HEIC`/`동영상`)** (`BatchOrganizeEngine.ExpandTemplate`)
+  - **메타데이터 스캔 고속화** (`PhotoScanner.ReadMetadata` 128KB 헤더 우선 읽기 + 전체 파싱 폴백, `EnumerateFileSystemInfos` 단일 패스 열거, `OrganizerCacheDb` `has_visual` 플래그 기반 빠른 스캔 캐시 & 자동 업그레이드)
+  - **FFmpeg 원클릭 PowerShell/Homebrew 자동 설치** (`AiModuleManager.InstallFfmpegAsync`), **되돌리기(Undo) 실시간 진행률 표시** (`BatchOrganizeEngine.UndoBatchAsync`), **`{Type}` 제거 및 `{Ext}` 확장자 폴더 토큰 단일화**
   - **세로 JPG/RAW 내장 JPEG Skia 네이티브 고속 회전** (`ImageDecoderService.OrientBitmap` — `Magick.NET` 우회 없이 `Skia (Native · AutoOrient)`로 즉시 표시)
   - **`⚡ 빠른 정리` 메타데이터 전용 초고속 스캔** (`PhotoScanner.ScanAsync(..., fastMetadataOnly: true)`, `OrganizerWindow.BtnFastScan`) — 시각 해시·중복 해시·AI 일괄 추론을 건너뛰고 EXIF 날짜·장소·쌍 파일만 즉시 수집
   - **메인 뷰어 RAW 내장 JPEG 즉시 표시 + SIMD(`Span.IndexOf` + `ArrayPool`) 고속 추출** (`ImageDecoderService.TryDecodeFullRawEmbedded`, `SettingsWindow` 토글 `PreferFastRawPreview`)
   - **RAW 내장 JPEG 즉시 추출** (`ImageDecoderService.TryDecodeRawEmbeddedPreview`) + 비교/선별 40장 LRU 프리뷰 캐시 & 인접 컷 백그라운드 프리페치
   - **EXIF 세로 회전 자동 보정** (`ImageDecoderService.DecodeThumbnail`, `TryDecodeRawEmbeddedPreview`) — JPG/WebP/RAW 내장 미리보기 썸네일 정방향 표시
   - **복수 폴더 동시 선택·드래그 앤 드롭 통합 스캔** (`PhotoScanner.NormalizeRootFolders`, `OrganizerWindow.RunScanAsync`) — 중첩 폴더 자동 중복 제외
-  - **파일 형식별 폴더 분리(`{Type}`/`{Ext}`)**, **사용자 정의 폴더·파일명 프리셋 CRUD(SQLite)**, **내장 사용 설명서·워크플로우 가이드(`❓ 도움말` / `F1`)**
+  - **확장자별 폴더 분리(`{Ext}`)**, **사용자 정의 폴더·파일명 프리셋 CRUD(SQLite)**, **내장 사용 설명서·워크플로우 가이드(`❓ 도움말` / `F1`)**
 
 ### B. 멀티 PC 개발 및 자동 CI 구조
 - [x] `global.json` (.NET 10 고정), `.gitattributes`, `.gitignore`, `FlashView.sln`

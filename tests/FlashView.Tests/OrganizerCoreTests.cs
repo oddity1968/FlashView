@@ -282,7 +282,7 @@ public sealed class OrganizerCoreTests
         {
             // 1. Custom Preset SQLite CRUD
             using var db = new OrganizerCacheDb(dbPath);
-            var preset = new CustomOrganizePreset("p1", "folder", "출사 RAW 분리", "{YYYY}/{YYYY-MM}/{Type}");
+            var preset = new CustomOrganizePreset("p1", "folder", "출사 RAW 분리", "{YYYY}/{YYYY-MM}/{Ext}");
             db.SaveCustomPreset(preset);
             var loaded = db.LoadCustomPresets("folder");
             Assert.Single(loaded);
@@ -294,7 +294,7 @@ public sealed class OrganizerCoreTests
             db.DeleteCustomPreset("p1");
             Assert.Empty(db.LoadCustomPresets("folder"));
 
-            // 2. {Type} & {Ext} folder separation across RAW, Image, Video + XMP sidecar
+            // 2. {Ext} folder separation across RAW, Image, Video + XMP sidecar
             string rawPath = Path.Combine(workDir, "ODD04396.ARW");
             string jpgPath = Path.Combine(workDir, "ODD04396.JPG");
             string xmpPath = Path.Combine(workDir, "ODD04396.xmp");
@@ -325,7 +325,7 @@ public sealed class OrganizerCoreTests
             {
                 DestinationRoot = destRoot,
                 Mode = OrganizeMode.Move,
-                FolderTemplate = "{YYYY}/{YYYY-MM}/{Type}",
+                FolderTemplate = "{YYYY}/{YYYY-MM}/{Ext}",
                 FilenameTemplate = "{Original}",
                 IncludeCompanions = true
             });
@@ -336,7 +336,7 @@ public sealed class OrganizerCoreTests
 
             Assert.Equal(Path.Combine(destRoot, "2026", "2026-01", "ARW", "ODD04396.ARW"), rawPlan.TargetPath);
             Assert.Equal(Path.Combine(destRoot, "2026", "2026-01", "JPG", "ODD04396.JPG"), jpgPlan.TargetPath);
-            Assert.Equal(Path.Combine(destRoot, "2026", "2026-01", "동영상", "C0001.MP4"), vidPlan.TargetPath);
+            Assert.Equal(Path.Combine(destRoot, "2026", "2026-01", "MP4", "C0001.MP4"), vidPlan.TargetPath);
             // Only .xmp sidecar follows rawItem into RAW folder; jpgItem stays in JPG folder!
             Assert.Single(rawPlan.CompanionMappings);
             Assert.EndsWith(".xmp", rawPlan.CompanionMappings[0].Target, StringComparison.OrdinalIgnoreCase);
@@ -374,7 +374,7 @@ public sealed class OrganizerCoreTests
             {
                 DestinationRoot = destRoot,
                 Mode = OrganizeMode.Copy,
-                FolderTemplate = "{YYYY}/{Type}",
+                FolderTemplate = "{YYYY}/{Ext}",
                 FilenameTemplate = "{Original}",
                 IncludeCompanions = true,
                 KeepLivePhotoWithPhotoOnFormatSplit = true
@@ -384,19 +384,19 @@ public sealed class OrganizerCoreTests
             Assert.Single(planLiveTogether[0].CompanionMappings);
             Assert.Equal(Path.Combine(destRoot, "2026", "HEIC", "IMG_1001.MOV"), planLiveTogether[0].CompanionMappings[0].Target);
 
-            // Mode B: KeepLivePhotoWithPhotoOnFormatSplit = false -> .MOV splits into 동영상 folder
+            // Mode B: KeepLivePhotoWithPhotoOnFormatSplit = false -> .MOV splits into MOV folder
             var planLiveSeparate = BatchOrganizeEngine.BuildDryRunPlan([heicItem, liveMovItem], new OrganizePlanOptions
             {
                 DestinationRoot = destRoot,
                 Mode = OrganizeMode.Copy,
-                FolderTemplate = "{YYYY}/{Type}",
+                FolderTemplate = "{YYYY}/{Ext}",
                 FilenameTemplate = "{Original}",
                 IncludeCompanions = true,
                 KeepLivePhotoWithPhotoOnFormatSplit = false
             });
             Assert.Equal(2, planLiveSeparate.Count);
             Assert.Equal(Path.Combine(destRoot, "2026", "HEIC", "IMG_1001.HEIC"), planLiveSeparate.First(p => p.SourcePath == heicPath).TargetPath);
-            Assert.Equal(Path.Combine(destRoot, "2026", "동영상", "IMG_1001.MOV"), planLiveSeparate.First(p => p.SourcePath == liveMovPath).TargetPath);
+            Assert.Equal(Path.Combine(destRoot, "2026", "MOV", "IMG_1001.MOV"), planLiveSeparate.First(p => p.SourcePath == liveMovPath).TargetPath);
 
             // 3. Synthetic RAW (.ARW) embedded JPEG preview extraction (>48KB JPEG inside TIFF-like wrapper)
             string fakeArw = Path.Combine(workDir, "sample.ARW");
@@ -542,6 +542,17 @@ public sealed class OrganizerCoreTests
                 Assert.True(string.IsNullOrEmpty(it.Sha256));
                 Assert.Equal("image", it.Kind);
             });
+
+            // Fast scan caches metadata with HasVisual=false; subsequent fast scan hits cache,
+            // and subsequent full scan upgrades those records with real visual hashes!
+            string tempDbPath = Path.Combine(workDir, "cache.db");
+            var db = new OrganizerCacheDb(tempDbPath);
+            var (_, s1) = await PhotoScanner.ScanAsync([folderA, folderB], db, fastMetadataOnly: true);
+            Assert.Equal(0, s1.CacheHits);
+            var (_, s2) = await PhotoScanner.ScanAsync([folderA, folderB], db, fastMetadataOnly: true);
+            Assert.Equal(3, s2.CacheHits);
+            var (fullUpgraded, _) = await PhotoScanner.ScanAsync([folderA, folderB], db, fastMetadataOnly: false);
+            Assert.All(fullUpgraded, it => Assert.NotNull(it.DHash));
         }
         finally
         {

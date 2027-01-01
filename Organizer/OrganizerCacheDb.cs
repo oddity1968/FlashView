@@ -26,7 +26,8 @@ public sealed record CachedFileRecord(
     ulong? ColorSig,
     double FocusScore,
     double BrightnessMean,
-    ExposureIssue ExposureIssue);
+    ExposureIssue ExposureIssue,
+    bool HasVisual = true);
 
 public sealed record CullMetadataRecord(
     string Path,
@@ -149,7 +150,8 @@ public sealed class OrganizerCacheDb : IDisposable
                     color_sig INTEGER NULL,
                     focus_score REAL NOT NULL,
                     brightness_mean REAL NOT NULL,
-                    exposure_issue INTEGER NOT NULL
+                    exposure_issue INTEGER NOT NULL,
+                    has_visual INTEGER NOT NULL DEFAULT 1
                 );
 
                 CREATE TABLE IF NOT EXISTS user_cull (
@@ -188,6 +190,19 @@ public sealed class OrganizerCacheDb : IDisposable
                 );
                 """;
             cmd.ExecuteNonQuery();
+
+            // Safe migration for existing DBs created before has_visual column
+            try
+            {
+                using var mig = conn.CreateCommand();
+                mig.CommandText = "ALTER TABLE file_cache ADD COLUMN has_visual INTEGER NOT NULL DEFAULT 1;";
+                mig.ExecuteNonQuery();
+            }
+            catch
+            {
+                // Column already exists
+            }
+
             _initialized = true;
         }
     }
@@ -208,7 +223,7 @@ public sealed class OrganizerCacheDb : IDisposable
                            width, height, camera_make, camera_model, lens_model,
                            latitude, longitude, location_name,
                            partial_hash, sha256, dhash, phash, color_sig,
-                           focus_score, brightness_mean, exposure_issue
+                           focus_score, brightness_mean, exposure_issue, has_visual
                     FROM file_cache
                     WHERE path LIKE $prefix ESCAPE '\' OR path = $exact
                     """;
@@ -242,7 +257,8 @@ public sealed class OrganizerCacheDb : IDisposable
                         ColorSig: reader.IsDBNull(19) ? null : unchecked((ulong)reader.GetInt64(19)),
                         FocusScore: reader.GetDouble(20),
                         BrightnessMean: reader.GetDouble(21),
-                        ExposureIssue: (ExposureIssue)reader.GetInt32(22));
+                        ExposureIssue: (ExposureIssue)reader.GetInt32(22),
+                        HasVisual: reader.IsDBNull(23) || reader.GetInt32(23) != 0);
                     result[rec.Path] = rec;
                 }
             }
@@ -273,13 +289,13 @@ public sealed class OrganizerCacheDb : IDisposable
                         width, height, camera_make, camera_model, lens_model,
                         latitude, longitude, location_name,
                         partial_hash, sha256, dhash, phash, color_sig,
-                        focus_score, brightness_mean, exposure_issue
+                        focus_score, brightness_mean, exposure_issue, has_visual
                     ) VALUES (
                         $path, $size, $mtime, $taken, $date_source, $kind, $corrupt,
                         $w, $h, $make, $model, $lens,
                         $lat, $lon, $loc,
                         $phash_file, $sha, $dhash, $phash, $csig,
-                        $focus, $bright, $exp
+                        $focus, $bright, $exp, $has_visual
                     )
                     ON CONFLICT(path) DO UPDATE SET
                         size=excluded.size, mtime_ticks=excluded.mtime_ticks,
@@ -292,7 +308,7 @@ public sealed class OrganizerCacheDb : IDisposable
                         partial_hash=excluded.partial_hash, sha256=excluded.sha256,
                         dhash=excluded.dhash, phash=excluded.phash, color_sig=excluded.color_sig,
                         focus_score=excluded.focus_score, brightness_mean=excluded.brightness_mean,
-                        exposure_issue=excluded.exposure_issue;
+                        exposure_issue=excluded.exposure_issue, has_visual=excluded.has_visual;
                     """;
 
                 var pPath = cmd.Parameters.Add("$path", SqliteType.Text);
@@ -318,6 +334,7 @@ public sealed class OrganizerCacheDb : IDisposable
                 var pFocus = cmd.Parameters.Add("$focus", SqliteType.Real);
                 var pBright = cmd.Parameters.Add("$bright", SqliteType.Real);
                 var pExp = cmd.Parameters.Add("$exp", SqliteType.Integer);
+                var pHasVisual = cmd.Parameters.Add("$has_visual", SqliteType.Integer);
 
                 foreach (var r in list)
                 {
@@ -344,6 +361,7 @@ public sealed class OrganizerCacheDb : IDisposable
                     pFocus.Value = r.FocusScore;
                     pBright.Value = r.BrightnessMean;
                     pExp.Value = (int)r.ExposureIssue;
+                    pHasVisual.Value = r.HasVisual ? 1 : 0;
                     cmd.ExecuteNonQuery();
                 }
 

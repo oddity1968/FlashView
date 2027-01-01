@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
@@ -71,33 +72,28 @@ public static class PhotoScanner
             AttributesToSkip = FileAttributes.System
         };
 
-        var allPaths = await Task.Run(() =>
+        var (mediaFiles, xmpPaths) = await Task.Run(() =>
         {
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var list = new List<string>();
+            var media = new List<FileInfo>();
+            var xmps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (string root in normalizedRoots)
             {
-                foreach (string p in Directory.EnumerateFiles(root, "*", enumOpts))
+                var dirInfo = new DirectoryInfo(root);
+                foreach (var entry in dirInfo.EnumerateFileSystemInfos("*", enumOpts))
                 {
-                    if (seen.Add(p))
-                        list.Add(p);
+                    if (entry is not FileInfo fi) continue;
+                    if (!seen.Add(fi.FullName)) continue;
+
+                    string ext = fi.Extension.TrimStart('.').ToLowerInvariant();
+                    if (ext == "xmp")
+                        xmps.Add(fi.FullName);
+                    else if (ImageExtensions.Contains(ext) || RawExtensions.Contains(ext) || VideoExtensions.Contains(ext))
+                        media.Add(fi);
                 }
             }
-            return list;
+            return (media, xmps);
         }, ct).ConfigureAwait(false);
-
-        // Separate media files from .xmp sidecars
-        var mediaFiles = new List<string>(allPaths.Count);
-        var xmpPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (string p in allPaths)
-        {
-            string ext = Path.GetExtension(p).TrimStart('.').ToLowerInvariant();
-            if (ext == "xmp")
-                xmpPaths.Add(p);
-            else if (ImageExtensions.Contains(ext) || RawExtensions.Contains(ext) || VideoExtensions.Contains(ext))
-                mediaFiles.Add(p);
-        }
 
         // Load cache, user culling metadata, and cached AI results once across all selected folders
         var cachedMap = new Dictionary<string, CachedFileRecord>(StringComparer.OrdinalIgnoreCase);
@@ -132,10 +128,10 @@ public static class PhotoScanner
             CancellationToken = ct
         };
 
-        await Parallel.ForEachAsync(mediaFiles, parallelOpts, (filePath, token) =>
+        await Parallel.ForEachAsync(mediaFiles, parallelOpts, (fi, token) =>
         {
             token.ThrowIfCancellationRequested();
-            var (item, wasHit, cacheRec) = ScanOneWithCache(filePath, cachedMap, cullMap, normRefFolder, fastMetadataOnly);
+            var (item, wasHit, cacheRec) = ScanOneWithCache(fi, cachedMap, cullMap, normRefFolder, fastMetadataOnly);
             if (item is not null)
                 bag.Add(item);
             if (wasHit)
@@ -252,29 +248,18 @@ public static class PhotoScanner
     }
 
     private static (OrganizerItem? Item, bool WasCacheHit, CachedFileRecord? NewCacheRecord) ScanOneWithCache(
-        string filePath,
+        FileInfo fi,
         Dictionary<string, CachedFileRecord> cachedMap,
         Dictionary<string, CullMetadataRecord> cullMap,
         string? normRefFolder,
         bool fastMetadataOnly)
     {
-        string ext = Path.GetExtension(filePath).TrimStart('.').ToLowerInvariant();
+        string ext = fi.Extension.TrimStart('.').ToLowerInvariant();
         string kind;
         if (ImageExtensions.Contains(ext)) kind = "image";
         else if (RawExtensions.Contains(ext)) kind = "raw";
         else if (VideoExtensions.Contains(ext)) kind = "video";
         else return (null, false, null);
-
-        FileInfo fi;
-        try
-        {
-            fi = new FileInfo(filePath);
-            if (!fi.Exists) return (null, false, null);
-        }
-        catch
-        {
-            return (null, false, null);
-        }
 
         bool inRef = normRefFolder is not null &&
                      fi.FullName.StartsWith(normRefFolder, StringComparison.OrdinalIgnoreCase);
@@ -285,7 +270,8 @@ public static class PhotoScanner
 
         if (cachedMap.TryGetValue(fi.FullName, out var cached) &&
             cached.Size == fi.Length &&
-            cached.MtimeTicks == fi.LastWriteTime.Ticks)
+            cached.MtimeTicks == fi.LastWriteTime.Ticks &&
+            (fastMetadataOnly || cached.HasVisual || kind == "video"))
         {
             wasHit = true;
             item = new OrganizerItem
@@ -317,10 +303,47 @@ public static class PhotoScanner
                 IsInReferenceFolder = inRef
             };
         }
+        else if (cachedMap.TryGetValue(fi.FullName, out var metaOnly) &&
+                 metaOnly.Size == fi.Length &&
+                 metaOnly.MtimeTicks == fi.LastWriteTime.Ticks &&
+                 !fastMetadataOnly && !metaOnly.HasVisual && kind is "image" or "raw")
+        {
+            // Upgrade metadata-only cached record with visual features without re-reading EXIF
+            int w = metaOnly.Width;
+            int h = metaOnly.Height;
+            var feat = ExtractImageFeatures(fi.FullName, kind == "raw", ref w, ref h);
+            item = new OrganizerItem
+            {
+                Path = fi.FullName,
+                Name = fi.Name,
+                Size = fi.Length,
+                LastWriteTime = fi.LastWriteTime,
+                TakenAt = new DateTime(metaOnly.TakenAtTicks, DateTimeKind.Local),
+                DateSource = metaOnly.DateSource,
+                Kind = metaOnly.Kind,
+                IsCorrupt = metaOnly.IsCorrupt || feat.Failed,
+                Width = w,
+                Height = h,
+                CameraMake = metaOnly.CameraMake,
+                CameraModel = metaOnly.CameraModel,
+                LensModel = metaOnly.LensModel,
+                Latitude = metaOnly.Latitude,
+                Longitude = metaOnly.Longitude,
+                LocationName = metaOnly.LocationName,
+                DHash = feat.Metrics?.DHash,
+                PHash = feat.Metrics?.PHash,
+                ColorSig = feat.Metrics?.ColorSig,
+                FocusScore = feat.Metrics?.FocusScore ?? 0,
+                BrightnessMean = feat.Metrics?.BrightnessMean ?? 0,
+                ExposureIssue = feat.Metrics?.ExposureIssue ?? ExposureIssue.None,
+                IsInReferenceFolder = inRef
+            };
+            newRec = ToCacheRecord(item, hasVisual: true);
+        }
         else
         {
             item = ScanFresh(fi, kind, inRef, fastMetadataOnly);
-            newRec = fastMetadataOnly ? null : ToCacheRecord(item);
+            newRec = ToCacheRecord(item, hasVisual: !fastMetadataOnly || kind == "video");
         }
 
         // Apply persisted user culling metadata (SQLite first, else XMP sidecar if present)
@@ -447,56 +470,99 @@ public static class PhotoScanner
 
     private static ExtractedMetadata ReadMetadata(string filePath)
     {
+        // Fast path: read only the first 128KB header to extract EXIF Date/Camera/GPS.
+        // Fall back to full ImageMetadataReader.ReadMetadata(filePath) only when TakenAt is missing.
+        ExtractedMetadata fastMeta = default;
+        byte[]? rented = null;
+        try
+        {
+            using var fs = new FileStream(
+                filePath, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete, 32768, FileOptions.SequentialScan);
+            int headerLen = (int)Math.Min(fs.Length, 128 * 1024);
+            if (headerLen > 0)
+            {
+                rented = ArrayPool<byte>.Shared.Rent(headerLen);
+                int read = 0;
+                while (read < headerLen)
+                {
+                    int r = fs.Read(rented, read, headerLen - read);
+                    if (r <= 0) break;
+                    read += r;
+                }
+                using var ms = new MemoryStream(rented, 0, read, writable: false);
+                fastMeta = ParseMetadataDirectories(ImageMetadataReader.ReadMetadata(ms));
+                if (fastMeta.TakenAt.HasValue)
+                    return fastMeta;
+            }
+        }
+        catch
+        {
+            // Fall through to full read
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<byte>.Shared.Return(rented);
+        }
+
+        try
+        {
+            var fullMeta = ParseMetadataDirectories(ImageMetadataReader.ReadMetadata(filePath));
+            return fullMeta.TakenAt.HasValue || fullMeta.Latitude.HasValue || !string.IsNullOrEmpty(fullMeta.CameraModel)
+                ? fullMeta
+                : fastMeta;
+        }
+        catch
+        {
+            return fastMeta;
+        }
+    }
+
+    private static ExtractedMetadata ParseMetadataDirectories(IReadOnlyList<MetadataExtractor.Directory> dirs)
+    {
         DateTime? takenAt = null;
         int width = 0, height = 0;
         string make = "", model = "", lens = "";
         double? lat = null, lon = null;
 
-        try
+        var subIfd = dirs.OfType<ExifSubIfdDirectory>().FirstOrDefault();
+        var ifd0 = dirs.OfType<ExifIfd0Directory>().FirstOrDefault();
+        var gps = dirs.OfType<GpsDirectory>().FirstOrDefault();
+
+        string?[] dateCandidates =
+        [
+            subIfd?.GetString(ExifDirectoryBase.TagDateTimeOriginal),
+            subIfd?.GetString(ExifDirectoryBase.TagDateTimeDigitized),
+            ifd0?.GetString(ExifDirectoryBase.TagDateTime)
+        ];
+
+        string[] formats = ["yyyy:MM:dd HH:mm:ss", "yyyy-MM-dd HH:mm:ss"];
+        foreach (string? raw in dateCandidates)
         {
-            var dirs = ImageMetadataReader.ReadMetadata(filePath);
-            var subIfd = dirs.OfType<ExifSubIfdDirectory>().FirstOrDefault();
-            var ifd0 = dirs.OfType<ExifIfd0Directory>().FirstOrDefault();
-            var gps = dirs.OfType<GpsDirectory>().FirstOrDefault();
-
-            string?[] dateCandidates =
-            [
-                subIfd?.GetString(ExifDirectoryBase.TagDateTimeOriginal),
-                subIfd?.GetString(ExifDirectoryBase.TagDateTimeDigitized),
-                ifd0?.GetString(ExifDirectoryBase.TagDateTime)
-            ];
-
-            string[] formats = ["yyyy:MM:dd HH:mm:ss", "yyyy-MM-dd HH:mm:ss"];
-            foreach (string? raw in dateCandidates)
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            if (DateTime.TryParseExact(raw.Trim(), formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt))
             {
-                if (string.IsNullOrWhiteSpace(raw)) continue;
-                if (DateTime.TryParseExact(raw.Trim(), formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt))
-                {
-                    takenAt = DateTime.SpecifyKind(dt, DateTimeKind.Local);
-                    break;
-                }
-            }
-
-            make = (ifd0?.GetDescription(ExifDirectoryBase.TagMake) ?? "").Trim();
-            model = (ifd0?.GetDescription(ExifDirectoryBase.TagModel) ?? "").Trim();
-            lens = (subIfd?.GetDescription(ExifDirectoryBase.TagLensModel) ?? "").Trim();
-
-            if (subIfd is not null)
-            {
-                if (subIfd.TryGetInt32(ExifDirectoryBase.TagExifImageWidth, out int ew) && ew > 0) width = ew;
-                if (subIfd.TryGetInt32(ExifDirectoryBase.TagExifImageHeight, out int eh) && eh > 0) height = eh;
-            }
-
-            var geo = gps?.GetGeoLocation();
-            if (geo is not null && !geo.IsZero)
-            {
-                lat = geo.Latitude;
-                lon = geo.Longitude;
+                takenAt = DateTime.SpecifyKind(dt, DateTimeKind.Local);
+                break;
             }
         }
-        catch
+
+        make = (ifd0?.GetDescription(ExifDirectoryBase.TagMake) ?? "").Trim();
+        model = (ifd0?.GetDescription(ExifDirectoryBase.TagModel) ?? "").Trim();
+        lens = (subIfd?.GetDescription(ExifDirectoryBase.TagLensModel) ?? "").Trim();
+
+        if (subIfd is not null)
         {
-            // Formats without EXIF or unreadable metadata fall back cleanly
+            if (subIfd.TryGetInt32(ExifDirectoryBase.TagExifImageWidth, out int ew) && ew > 0) width = ew;
+            if (subIfd.TryGetInt32(ExifDirectoryBase.TagExifImageHeight, out int eh) && eh > 0) height = eh;
+        }
+
+        var geo = gps?.GetGeoLocation();
+        if (geo is not null && !geo.IsZero)
+        {
+            lat = geo.Latitude;
+            lon = geo.Longitude;
         }
 
         return new ExtractedMetadata(takenAt, width, height, make, model, lens, lat, lon);
@@ -676,7 +742,7 @@ public static class PhotoScanner
         }
     }
 
-    private static CachedFileRecord ToCacheRecord(OrganizerItem it) => new(
+    private static CachedFileRecord ToCacheRecord(OrganizerItem it, bool hasVisual = true) => new(
         Path: it.Path,
         Size: it.Size,
         MtimeTicks: it.LastWriteTime.Ticks,
@@ -699,7 +765,8 @@ public static class PhotoScanner
         ColorSig: it.ColorSig,
         FocusScore: it.FocusScore,
         BrightnessMean: it.BrightnessMean,
-        ExposureIssue: it.ExposureIssue);
+        ExposureIssue: it.ExposureIssue,
+        HasVisual: hasVisual);
 
     internal static List<string> NormalizeRootFolders(IReadOnlyList<string> sourceFolders)
     {

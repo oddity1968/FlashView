@@ -723,7 +723,7 @@
                                                FontSize="11" FontWeight="Medium" Foreground="{DynamicResource AccentBrush}"
                                                TextTrimming="CharacterEllipsis"/>
                                 </Border>
-                                <TextBlock Text="토큰: {YYYY} {MM} {DD} {HHmmss} {Type} {Ext} {Location} {Camera} {Event} {Original} {Seq3}"
+                                <TextBlock Text="토큰: {YYYY} {MM} {DD} {HHmmss} {Ext} {Location} {Camera} {Event} {Original} {Seq3}"
                                            FontSize="10.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>
@@ -954,7 +954,7 @@
                         <TextBlock Text="규칙 템플릿" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
                         <TextBox x:Name="TxtPresetTemplate" FontSize="12.5"/>
                     </StackPanel>
-                    <TextBlock Text="사용 가능 토큰: {YYYY} {MM} {DD} {HHmmss} {Type} {Ext} {Location} {Camera} {Event} {Original} {Seq3}"
+                    <TextBlock Text="사용 가능 토큰: {YYYY} {MM} {DD} {HHmmss} {Ext} {Location} {Camera} {Event} {Original} {Seq3}"
                                FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,4,0,0">
                         <Button Classes="secondaryBtn" Content="취소" MinWidth="80" HorizontalContentAlignment="Center" Click="BtnCancelPresetEditor_Click"/>
@@ -1005,7 +1005,7 @@
                                 <StackPanel Spacing="6">
                                     <TextBlock Text="🏷 폴더 · 파일명 규칙 토큰 가이드 (사용자 프리셋 저장 지원)" FontSize="14" FontWeight="Bold"/>
                                     <TextBlock FontSize="12" TextWrapping="Wrap" LineHeight="20"
-                                               Text="• 날짜/시간 : {YYYY} (연도) · {MM} (월) · {DD} (일) · {YYYY-MM} · {YYYY-MM-DD} · {HHmmss}&#10;• 파일 형식 분리 : {Type} (RAW / 사진 / 동영상으로 자동 분류) · {Ext} (ARW / JPG / HEIC / MP4 / MOV 등 확장자별 분류)&#10;  ※ {Type} 또는 {Ext}를 사용하면 RAW+JPG·동영상이 각자 자기 형식 폴더로 깔끔하게 분리되며, .xmp만 주 파일을 따라갑니다.&#10;• 장소/이벤트/카메라 : {Location} (GPS 도시명) · {Event} (4시간 이상 간격 자동 세션) · {Camera} (카메라 기종) · {Original} (원본명) · {Seq3} (001 순번)&#10;• 사용자 프리셋 : 원하는 규칙을 적은 뒤 [+ 저장]으로 나만의 프리셋을 추가하고 ✎/🗑 버튼으로 수정·삭제할 수 있습니다."/>
+                                               Text="• 날짜/시간 : {YYYY} (연도) · {MM} (월) · {DD} (일) · {YYYY-MM} · {YYYY-MM-DD} · {HHmmss}&#10;• 확장자 분리 : {Ext} (ARW / JPG / HEIC / MP4 / MOV 등 확장자별 폴더 자동 분류)&#10;  ※ {Ext}를 사용하면 RAW+JPG·동영상이 각자 자기 확장자 폴더로 깔끔하게 분리되며, .xmp만 주 파일을 따라갑니다.&#10;• 장소/이벤트/카메라 : {Location} (GPS 도시명) · {Event} (4시간 이상 간격 자동 세션) · {Camera} (카메라 기종) · {Original} (원본명) · {Seq3} (001 순번)&#10;• 사용자 프리셋 : 원하는 규칙을 적은 뒤 [+ 저장]으로 나만의 프리셋을 추가하고 ✎/🗑 버튼으로 수정·삭제할 수 있습니다."/>
                                 </StackPanel>
                             </Border>
 

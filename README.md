@@ -3,7 +3,7 @@
 **Windows · macOS · Linux**를 지원하는 초고속 데스크톱 **이미지 뷰어 · 사진 편집기 · 스마트 사진 정리기**입니다.  
 무거운 라이브러리 강제 복사 없이 폴더를 바로 열어 빠르게 감상하고, 중복·흐린 사진 정리부터 인물·장면 AI 분류와 폴더 자동 정리까지 한 번에 해결할 수 있습니다.
 
-> **최신 버전 다운로드:** [GitHub Releases (v1.4.6)](https://github.com/oddity1968/FlashView/releases/latest)
+> **최신 버전 다운로드:** [GitHub Releases (v1.4.7)](https://github.com/oddity1968/FlashView/releases/latest)
 
 ---
 
@@ -42,10 +42,10 @@
 - **`Space` / 더블클릭 100% 확대**: 초점을 즉시 확인하고, 제외(`X`)로 모은 사진만 한 번에 휴지통으로 비울 수 있습니다.
 
 #### 📦 폴더 · 이름 일괄 정리
-- **규칙 기반 자동 정리 & 형식별 폴더 분리**: `{YYYY}/{YYYY-MM}_{Location}`은 물론 `{Type}`(확장자별 `ARW`·`JPG`·`HEIC`·`동영상`)·`{Ext}`(확장자) 토큰을 조합해 파일 형식별 폴더로 자동 정리하고, 아이폰 라이브 포토(`.mov`)의 동반/분리 여부도 선택할 수 있습니다.
+- **규칙 기반 자동 정리 & 확장자별 폴더 분리**: `{YYYY}/{YYYY-MM}_{Location}`은 물론 `{Ext}`(`ARW`·`JPG`·`HEIC`·`MP4`·`MOV` 등) 토큰을 조합해 확장자별 폴더로 자동 정리하고, 아이폰 라이브 포토(`.mov`)의 동반/분리 여부도 선택할 수 있습니다.
 - **사용자 정의 프리셋 관리**: 기본 제공 프리셋 외에 나만의 폴더·파일명 규칙 프리셋을 직접 추가·수정·삭제해 저장할 수 있습니다.
 - **실행 전 미리보기 (Dry-Run)**: 실제 파일을 옮기기 전에 변경될 경로와 이름 충돌 여부를 먼저 확인합니다.
-- **언제든 원클릭 되돌리기 (Undo)**: 정리 실행 후에도 하단 작업 기록에서 **[↩ 되돌리기]** 버튼으로 원래 위치와 파일명으로 복원할 수 있습니다.
+- **언제든 원클릭 되돌리기 (Undo · 실시간 진행률)**: 정리 실행 후에도 하단 작업 기록에서 **[↩ 되돌리기]** 버튼으로 원래 위치와 파일명으로 복원할 수 있으며, 대량 복구 시 실시간 건수와 진행률(%)이 상단 진행 바에 표시됩니다.
 - **날짜 복구 · 시차 보정**: 날짜 정보가 빠진 카카오톡·스크린샷 파일의 날짜를 파일명에서 자동 복구하고, 해외여행 시차(`+9시간`, `-7시간` 등)도 일괄 보정할 수 있습니다.
 
 ### 4. 내 컴퓨터에서만 동작하는 선택형 로컬 AI (`🧩 AI · 확장`)
@@ -62,10 +62,10 @@
 
 | 운영체제 | 다운로드 파일 | 실행 방법 |
 | :--- | :--- | :--- |
-| **Windows (64-bit)** | `FlashView.exe` 또는 `FlashView-v1.4.6-win-x64.zip` | 다운로드 후 `FlashView.exe` 바로 실행 |
-| **macOS (Apple Silicon)** | `FlashView-v1.4.6-osx-arm64.zip` | 압축 해제 후 `FlashView` 실행 |
-| **macOS (Intel)** | `FlashView-v1.4.6-osx-x64.zip` | 압축 해제 후 `FlashView` 실행 |
-| **Linux (x64)** | `FlashView-v1.4.6-linux-x64.zip` | 압축 해제 후 `./FlashView` 실행 |
+| **Windows (64-bit)** | `FlashView.exe` 또는 `FlashView-v1.4.7-win-x64.zip` | 다운로드 후 `FlashView.exe` 바로 실행 |
+| **macOS (Apple Silicon)** | `FlashView-v1.4.7-osx-arm64.zip` | 압축 해제 후 `FlashView` 실행 |
+| **macOS (Intel)** | `FlashView-v1.4.7-osx-x64.zip` | 압축 해제 후 `FlashView` 실행 |
+| **Linux (x64)** | `FlashView-v1.4.7-linux-x64.zip` | 압축 해제 후 `./FlashView` 실행 |
 
 > **Windows 최초 실행 시 "Windows의 PC 보호" 창이 뜨는 경우:**  
 > 유료 코드 서명 인증서 없이 무료로 배포되는 신규 빌드에서 나타나는 정상 안내입니다.  

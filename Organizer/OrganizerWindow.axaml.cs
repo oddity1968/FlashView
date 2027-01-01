@@ -1545,11 +1545,34 @@ public partial class OrganizerWindow : Window
     {
         if (sender is not Button btn || btn.Tag is not OperationBatchRecord batch) return;
         btn.IsEnabled = false;
+        var origContent = btn.Content;
+        btn.Content = "복구 중...";
 
-        var (restored, failed, _) = await BatchOrganizeEngine.UndoBatchAsync(batch, _cacheDb, _allItems);
-        RefreshUndoHistory();
-        ReclassifyAll(preserveSelection: true);
-        SetStatus($"되돌리기 완료: {restored:N0}건 원상 복구" + (failed > 0 ? $" (오류 {failed}건)" : ""));
+        PnlProgress.IsVisible = true;
+        PrgScan.Value = 0;
+        TxtScannedFolder.Text = batch.DisplayTitle;
+        TxtProgress.Text = $"↩ 되돌리기 준비 중... 0 / {batch.Entries.Count:N0}";
+        SetStatus($"되돌리기 진행 중: {batch.Entries.Count:N0}건");
+
+        var progress = new Progress<(int Done, int Total)>(p =>
+        {
+            double pct = p.Total > 0 ? (double)p.Done / p.Total * 100.0 : 0;
+            PrgScan.Value = pct;
+            TxtProgress.Text = $"↩ 되돌리기 진행 중... {p.Done:N0} / {p.Total:N0} ({pct:F0}%)";
+        });
+
+        try
+        {
+            var (restored, failed, _) = await BatchOrganizeEngine.UndoBatchAsync(batch, _cacheDb, _allItems, progress);
+            RefreshUndoHistory();
+            ReclassifyAll(preserveSelection: true);
+            SetStatus($"되돌리기 완료: {restored:N0}건 원상 복구" + (failed > 0 ? $" (오류 {failed}건)" : ""));
+        }
+        finally
+        {
+            PnlProgress.IsVisible = false;
+            btn.Content = origContent;
+        }
     }
 
     private async void BtnRepairFilenameDates_Click(object? sender, RoutedEventArgs e)

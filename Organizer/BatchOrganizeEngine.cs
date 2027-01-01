@@ -56,8 +56,8 @@ public static class BatchOrganizeEngine
     [
         ("연도 / 연-월  (2026/2026-08)", "{YYYY}/{YYYY-MM}"),
         ("연도 / 연-월 / 일  (2026/2026-08/2026-08-15)", "{YYYY}/{YYYY-MM}/{YYYY-MM-DD}"),
-        ("연도 / 연-월 / 파일 형식  (2026/2026-08/ARW·JPG·동영상)", "{YYYY}/{YYYY-MM}/{Type}"),
-        ("파일 형식 / 연도 / 연-월  (ARW/2026/2026-08)", "{Type}/{YYYY}/{YYYY-MM}"),
+        ("연도 / 연-월 / 확장자  (2026/2026-08/ARW·JPG·MP4)", "{YYYY}/{YYYY-MM}/{Ext}"),
+        ("확장자 / 연도 / 연-월  (ARW/2026/2026-08)", "{Ext}/{YYYY}/{YYYY-MM}"),
         ("연도 / 확장자  (2026/ARW·JPG·MP4)", "{YYYY}/{Ext}"),
         ("연도 / 연-월_장소  (2026/2026-08_제주)", "{YYYY}/{YYYY-MM}_{Location}"),
         ("연도 / 자동 이벤트 세션  (2026/2026-08-15_Event01)", "{YYYY}/{Event}"),
@@ -94,8 +94,7 @@ public static class BatchOrganizeEngine
             ? ""
             : Path.GetFullPath(options.DestinationRoot);
 
-        bool splitByFormat = options.FolderTemplate.Contains("{Type}", StringComparison.OrdinalIgnoreCase) ||
-                             options.FolderTemplate.Contains("{Ext}", StringComparison.OrdinalIgnoreCase);
+        bool splitByFormat = options.FolderTemplate.Contains("{Ext}", StringComparison.OrdinalIgnoreCase);
 
         // Identify iPhone Live Photo .mov items paired with an image in the same batch
         var livePhotoMovsCarriedByImage = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -164,7 +163,7 @@ public static class BatchOrganizeEngine
             reservedTargets.Add(candidateTarget);
 
             // Companion files (e.g., .xmp, Live Photo .mov, paired RAW/JPG)
-            // When splitting folders by {Type} or {Ext}, .xmp always follows primary, and Live Photo .mov follows if KeepLivePhotoWithPhotoOnFormatSplit is true
+            // When splitting folders by {Ext}, .xmp always follows primary, and Live Photo .mov follows if KeepLivePhotoWithPhotoOnFormatSplit is true
             var compMappings = new List<(string Source, string Target)>();
             if (options.IncludeCompanions && item.CompanionPaths.Count > 0)
             {
@@ -336,11 +335,13 @@ public static class BatchOrganizeEngine
     public static async Task<(int Restored, int Failed, List<string> Errors)> UndoBatchAsync(
         OperationBatchRecord batch,
         OrganizerCacheDb? cacheDb,
-        IList<OrganizerItem>? liveItems = null)
+        IList<OrganizerItem>? liveItems = null,
+        IProgress<(int Done, int Total)>? progress = null)
     {
         return await Task.Run(() =>
         {
             int restored = 0, failed = 0;
+            int total = batch.Entries.Count;
             var errors = new List<string>();
             var dirsToPrune = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var dbReverseMoves = new List<(string OldPath, string NewPath)>();
@@ -348,6 +349,8 @@ public static class BatchOrganizeEngine
             var itemByPath = liveItems?
                 .GroupBy(i => i.Path, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+            progress?.Report((0, total));
 
             for (int i = batch.Entries.Count - 1; i >= 0; i--)
             {
@@ -411,6 +414,10 @@ public static class BatchOrganizeEngine
                     failed++;
                     errors.Add($"{Path.GetFileName(op.TargetPath)}: {ex.Message}");
                 }
+
+                int done = total - i;
+                if (done % 50 == 0 || done == total)
+                    progress?.Report((done, total));
             }
 
             // Clean up empty directories created during organize
@@ -570,7 +577,6 @@ public static class BatchOrganizeEngine
             : it.LocationName.Split('·').Last().Trim();
         string origStem = Path.GetFileNameWithoutExtension(it.Name);
         string extUpper = string.IsNullOrWhiteSpace(it.Extension) ? "FILE" : it.Extension.ToUpperInvariant();
-        string typeLabel = it.Kind == "video" ? "동영상" : extUpper;
 
         string expanded = template
             .Replace("{YYYY}", it.TakenAt.ToString("yyyy"), StringComparison.OrdinalIgnoreCase)
@@ -586,7 +592,6 @@ public static class BatchOrganizeEngine
             .Replace("{Camera}", SanitizeSegment(camera), StringComparison.OrdinalIgnoreCase)
             .Replace("{Location}", SanitizeSegment(location), StringComparison.OrdinalIgnoreCase)
             .Replace("{Event}", SanitizeSegment(eventLabel), StringComparison.OrdinalIgnoreCase)
-            .Replace("{Type}", SanitizeSegment(typeLabel), StringComparison.OrdinalIgnoreCase)
             .Replace("{Ext}", SanitizeSegment(extUpper), StringComparison.OrdinalIgnoreCase)
             .Replace("{Original}", origStem, StringComparison.OrdinalIgnoreCase)
             .Replace("{Seq3}", seq.ToString("D3"), StringComparison.OrdinalIgnoreCase)
