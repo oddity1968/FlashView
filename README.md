@@ -3,7 +3,7 @@
 **Windows · macOS · Linux**를 지원하는 초고속 데스크톱 **이미지 뷰어 · 사진 편집기 · 스마트 사진 정리기**입니다.  
 무거운 라이브러리 강제 복사 없이 폴더를 바로 열어 빠르게 감상하고, 중복·흐린 사진 정리부터 인물·장면 AI 분류와 폴더 자동 정리까지 한 번에 해결할 수 있습니다.
 
-> **최신 버전 다운로드:** [GitHub Releases (v1.4.0)](https://github.com/oddity1968/FlashView/releases/latest)
+> **최신 버전 다운로드:** [GitHub Releases (v1.4.1)](https://github.com/oddity1968/FlashView/releases/latest)
 
 ---
 
@@ -58,10 +58,10 @@
 
 | 운영체제 | 다운로드 파일 | 실행 방법 |
 | :--- | :--- | :--- |
-| **Windows (64-bit)** | `FlashView.exe` 또는 `FlashView-v1.4.0-win-x64.zip` | 다운로드 후 `FlashView.exe` 바로 실행 |
-| **macOS (Apple Silicon)** | `FlashView-v1.4.0-osx-arm64.zip` | 압축 해제 후 `FlashView` 실행 |
-| **macOS (Intel)** | `FlashView-v1.4.0-osx-x64.zip` | 압축 해제 후 `FlashView` 실행 |
-| **Linux (x64)** | `FlashView-v1.4.0-linux-x64.zip` | 압축 해제 후 `./FlashView` 실행 |
+| **Windows (64-bit)** | `FlashView.exe` 또는 `FlashView-v1.4.1-win-x64.zip` | 다운로드 후 `FlashView.exe` 바로 실행 |
+| **macOS (Apple Silicon)** | `FlashView-v1.4.1-osx-arm64.zip` | 압축 해제 후 `FlashView` 실행 |
+| **macOS (Intel)** | `FlashView-v1.4.1-osx-x64.zip` | 압축 해제 후 `FlashView` 실행 |
+| **Linux (x64)** | `FlashView-v1.4.1-linux-x64.zip` | 압축 해제 후 `./FlashView` 실행 |
 
 > **Windows 최초 실행 시 "Windows의 PC 보호" 창이 뜨는 경우:**  
 > 유료 코드 서명 인증서 없이 무료로 배포되는 신규 빌드에서 나타나는 정상 안내입니다.  
