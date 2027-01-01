@@ -484,6 +484,11 @@ public sealed class OrganizerCoreTests
             Assert.NotNull(thumb);
             Assert.True(thumb!.PixelSize.Height > thumb.PixelSize.Width,
                 $"Expected portrait thumbnail (H > W), got {thumb.PixelSize.Width}x{thumb.PixelSize.Height}");
+
+            var full = Services.ImageDecoderService.DecodeFull(rotatedJpg);
+            Assert.Equal(200, full.PixelWidth);
+            Assert.Equal(400, full.PixelHeight);
+            Assert.StartsWith("Skia (Native", full.DecoderUsed);
         }
         finally
         {

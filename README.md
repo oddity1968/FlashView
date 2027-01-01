@@ -3,14 +3,14 @@
 **Windows · macOS · Linux**를 지원하는 초고속 데스크톱 **이미지 뷰어 · 사진 편집기 · 스마트 사진 정리기**입니다.  
 무거운 라이브러리 강제 복사 없이 폴더를 바로 열어 빠르게 감상하고, 중복·흐린 사진 정리부터 인물·장면 AI 분류와 폴더 자동 정리까지 한 번에 해결할 수 있습니다.
 
-> **최신 버전 다운로드:** [GitHub Releases (v1.4.4)](https://github.com/oddity1968/FlashView/releases/latest)
+> **최신 버전 다운로드:** [GitHub Releases (v1.4.5)](https://github.com/oddity1968/FlashView/releases/latest)
 
 ---
 
 ## ✨ 주요 기능 한눈에 보기
 
 ### 1. 초고속 이미지 뷰어
-- **즉시 실행 & 빠른 전환**: 앞뒤 사진을 미리 불러오는 프리페치 캐시로 수천 장 폴더도 끊김 없이 넘길 수 있습니다.
+- **즉시 실행 & 빠른 전환**: 앞뒤 사진을 미리 불러오는 프리페치 캐시로 수천 장 폴더도 끊김 없이 넘길 수 있으며, 세로로 촬영된 JPG 사진도 `Magick.NET` 우회 없이 `Skia (Native)` 엔진에서 직접 고속 회전해 가로 사진과 동일한 속도로 열립니다.
 - **RAW 초고속 열기 (내장 JPEG 우선)**: `CR2`, `CR3`, `NEF`, `ARW`, `DNG`, `RAF` 등 RAW 파일을 열 때 내장 고해상도 JPEG를 SIMD 고속 추출해 수십 ms 만에 즉시 표시하며, 설정에서 **LibRaw 전체 현상 모드**로 전환할 수도 있습니다.
 - **폭넓은 포맷 지원**: `JPG`, `PNG`, `WebP`, `GIF`(애니메이션 포함), `HEIC/HEIF`, `AVIF`, `RAW(CR2/CR3/NEF/ARW/DNG 등)`, `PSD`, `TIFF`, `BMP`, `ICO` 지원
 - **편의 뷰 & 정보 패널**: 하단 필름스트립(EXIF 세로 회전 자동 보정 지원), 썸네일 그리드, EXIF 촬영 정보(카메라·렌즈·셔터·ISO·GPS 좌표) 패널 제공
@@ -62,10 +62,10 @@
 
 | 운영체제 | 다운로드 파일 | 실행 방법 |
 | :--- | :--- | :--- |
-| **Windows (64-bit)** | `FlashView.exe` 또는 `FlashView-v1.4.4-win-x64.zip` | 다운로드 후 `FlashView.exe` 바로 실행 |
-| **macOS (Apple Silicon)** | `FlashView-v1.4.4-osx-arm64.zip` | 압축 해제 후 `FlashView` 실행 |
-| **macOS (Intel)** | `FlashView-v1.4.4-osx-x64.zip` | 압축 해제 후 `FlashView` 실행 |
-| **Linux (x64)** | `FlashView-v1.4.4-linux-x64.zip` | 압축 해제 후 `./FlashView` 실행 |
+| **Windows (64-bit)** | `FlashView.exe` 또는 `FlashView-v1.4.5-win-x64.zip` | 다운로드 후 `FlashView.exe` 바로 실행 |
+| **macOS (Apple Silicon)** | `FlashView-v1.4.5-osx-arm64.zip` | 압축 해제 후 `FlashView` 실행 |
+| **macOS (Intel)** | `FlashView-v1.4.5-osx-x64.zip` | 압축 해제 후 `FlashView` 실행 |
+| **Linux (x64)** | `FlashView-v1.4.5-linux-x64.zip` | 압축 해제 후 `./FlashView` 실행 |
 
 > **Windows 최초 실행 시 "Windows의 PC 보호" 창이 뜨는 경우:**  
 > 유료 코드 서명 인증서 없이 무료로 배포되는 신규 빌드에서 나타나는 정상 안내입니다.  

@@ -52,18 +52,14 @@ public static class ImageDecoderService
         // 2. Fast native Skia path for standard formats (blazing fast on Windows, macOS & Linux)
         if (SkiaFastExtensions.Contains(ext))
         {
-            // Only fall back to Magick if JPEG has non-default EXIF orientation (2..8)
-            bool needsExifOrient = ext is ".jpg" or ".jpeg" or ".jfif" && HasNonDefaultOrientation(filePath);
-            if (!needsExifOrient)
+            int orient = ext is ".jpg" or ".jpeg" or ".jfif" ? GetExifOrientation(filePath) : 1;
+            try
             {
-                try
-                {
-                    return DecodeWithSkia(filePath, sw);
-                }
-                catch
-                {
-                    // Fall through to Magick.NET
-                }
+                return DecodeWithSkia(filePath, sw, orient);
+            }
+            catch
+            {
+                // Fall through to Magick.NET
             }
         }
 
@@ -120,7 +116,7 @@ public static class ImageDecoderService
         _ => OrientationType.TopLeft
     };
 
-    private static DecodedImage DecodeWithSkia(string filePath, Stopwatch sw)
+    private static DecodedImage DecodeWithSkia(string filePath, Stopwatch sw, int orient = 1)
     {
         using var fs = new FileStream(
             filePath,
@@ -130,7 +126,16 @@ public static class ImageDecoderService
             bufferSize: 65536,
             FileOptions.SequentialScan);
 
-        var bmp = new Bitmap(fs);
+        Bitmap bmp = new Bitmap(fs);
+        string decoderName = "Skia (Native)";
+        if (orient is >= 2 and <= 8)
+        {
+            var oriented = OrientBitmap(bmp, orient);
+            bmp.Dispose();
+            bmp = oriented;
+            decoderName = "Skia (Native · AutoOrient)";
+        }
+
         sw.Stop();
         int w = bmp.PixelSize.Width;
         int h = bmp.PixelSize.Height;
@@ -143,8 +148,106 @@ public static class ImageDecoderService
             PixelHeight = h,
             EstimatedMemoryBytes = (long)w * h * 4,
             DecodeTimeMs = sw.Elapsed.TotalMilliseconds,
-            DecoderUsed = "Skia (Native)"
+            DecoderUsed = decoderName
         };
+    }
+
+    private static unsafe WriteableBitmap OrientBitmap(Bitmap src, int orient)
+    {
+        int w = src.PixelSize.Width;
+        int h = src.PixelSize.Height;
+        int srcStride = w * 4;
+        int byteCount = srcStride * h;
+        byte[] srcBuf = ArrayPool<byte>.Shared.Rent(byteCount);
+        try
+        {
+            fixed (byte* pSrcBytes = srcBuf)
+            {
+                src.CopyPixels(new PixelRect(0, 0, w, h), (IntPtr)pSrcBytes, byteCount, srcStride);
+                bool swapDims = orient is >= 5 and <= 8;
+                int dstW = swapDims ? h : w;
+                int dstH = swapDims ? w : h;
+
+                var wb = new WriteableBitmap(
+                    new PixelSize(dstW, dstH),
+                    src.Dpi,
+                    Avalonia.Platform.PixelFormat.Bgra8888,
+                    AlphaFormat.Premul);
+
+                using var fb = wb.Lock();
+                uint* s = (uint*)pSrcBytes;
+                uint* d = (uint*)fb.Address;
+                int dstStridePixels = fb.RowBytes / 4;
+
+                switch (orient)
+                {
+                    case 2: // Flip Horizontal
+                        for (int y = 0; y < h; y++)
+                        {
+                            uint* sRow = s + y * w;
+                            uint* dRow = d + y * dstStridePixels;
+                            for (int x = 0; x < w; x++) dRow[w - 1 - x] = sRow[x];
+                        }
+                        break;
+                    case 3: // Rotate 180
+                        for (int y = 0; y < h; y++)
+                        {
+                            uint* sRow = s + y * w;
+                            uint* dRow = d + (h - 1 - y) * dstStridePixels;
+                            for (int x = 0; x < w; x++) dRow[w - 1 - x] = sRow[x];
+                        }
+                        break;
+                    case 4: // Flip Vertical
+                        for (int y = 0; y < h; y++)
+                        {
+                            uint* sRow = s + y * w;
+                            uint* dRow = d + (h - 1 - y) * dstStridePixels;
+                            Buffer.MemoryCopy(sRow, dRow, (long)dstStridePixels * 4, (long)w * 4);
+                        }
+                        break;
+                    case 5: // Transpose
+                        for (int y = 0; y < h; y++)
+                        {
+                            uint* sRow = s + y * w;
+                            for (int x = 0; x < w; x++) d[x * dstStridePixels + y] = sRow[x];
+                        }
+                        break;
+                    case 6: // Rotate 90 CW
+                        for (int y = 0; y < h; y++)
+                        {
+                            uint* sRow = s + y * w;
+                            int dx = h - 1 - y;
+                            for (int x = 0; x < w; x++) d[x * dstStridePixels + dx] = sRow[x];
+                        }
+                        break;
+                    case 7: // Transverse
+                        for (int y = 0; y < h; y++)
+                        {
+                            uint* sRow = s + y * w;
+                            int dx = h - 1 - y;
+                            for (int x = 0; x < w; x++) d[(w - 1 - x) * dstStridePixels + dx] = sRow[x];
+                        }
+                        break;
+                    case 8: // Rotate 270 CW (90 CCW)
+                        for (int y = 0; y < h; y++)
+                        {
+                            uint* sRow = s + y * w;
+                            for (int x = 0; x < w; x++) d[(w - 1 - x) * dstStridePixels + y] = sRow[x];
+                        }
+                        break;
+                    default:
+                        for (int y = 0; y < h; y++)
+                            Buffer.MemoryCopy(s + y * w, d + y * dstStridePixels, (long)dstStridePixels * 4, (long)w * 4);
+                        break;
+                }
+
+                return wb;
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(srcBuf);
+        }
     }
 
     private static DecodedImage? TryDecodeAnimatedOrStatic(string filePath, Stopwatch sw, CancellationToken ct)
@@ -259,14 +362,20 @@ public static class ImageDecoderService
         if (ct.IsCancellationRequested) return null;
         string ext = Path.GetExtension(filePath);
 
-        // Skia Bitmap.DecodeToWidth ignores EXIF Orientation; route rotated JPEGs/WebPs to Magick AutoOrient
-        bool needsExifOrient = ext is ".jpg" or ".jpeg" or ".jfif" or ".webp" && HasNonDefaultOrientation(filePath);
-        if (!needsExifOrient && (SkiaFastExtensions.Contains(ext) || ext is ".webp" or ".gif"))
+        if (SkiaFastExtensions.Contains(ext) || ext is ".webp" or ".gif")
         {
             try
             {
+                int orient = ext is ".jpg" or ".jpeg" or ".jfif" or ".webp" ? GetExifOrientation(filePath) : 1;
                 using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 32768, FileOptions.SequentialScan);
-                return Bitmap.DecodeToWidth(fs, targetWidth, BitmapInterpolationMode.LowQuality);
+                var bmp = Bitmap.DecodeToWidth(fs, targetWidth, BitmapInterpolationMode.LowQuality);
+                if (orient is >= 2 and <= 8)
+                {
+                    var oriented = OrientBitmap(bmp, orient);
+                    bmp.Dispose();
+                    return oriented;
+                }
+                return bmp;
             }
             catch
             {
@@ -322,23 +431,15 @@ public static class ImageDecoderService
                 if (orient <= 1)
                     orient = GetExifOrientation(jpegBytes);
 
+                using var ms = new MemoryStream(jpegBytes, writable: false);
+                var bmp = Bitmap.DecodeToWidth(ms, targetWidth, BitmapInterpolationMode.MediumQuality);
                 if (orient is >= 2 and <= 8)
                 {
-                    var settings = new MagickReadSettings
-                    {
-                        Width = (uint)targetWidth,
-                        Height = (uint)targetWidth
-                    };
-                    using var image = new MagickImage(jpegBytes, settings);
-                    if (image.Orientation is OrientationType.Undefined or OrientationType.TopLeft)
-                        image.Orientation = ToMagickOrientation(orient);
-                    image.AutoOrient();
-                    image.Thumbnail((uint)targetWidth, (uint)targetWidth);
-                    return MagickToAvaloniaBitmap(image);
+                    var oriented = OrientBitmap(bmp, orient);
+                    bmp.Dispose();
+                    return oriented;
                 }
-
-                using var ms = new MemoryStream(jpegBytes, writable: false);
-                return Bitmap.DecodeToWidth(ms, targetWidth, BitmapInterpolationMode.MediumQuality);
+                return bmp;
             }
         }
         catch
@@ -360,22 +461,15 @@ public static class ImageDecoderService
             if (orient <= 1)
                 orient = GetExifOrientation(jpegBytes);
 
-            Bitmap bmp;
-            string decoderName;
+            using var ms = new MemoryStream(jpegBytes, writable: false);
+            Bitmap bmp = new Bitmap(ms);
+            string decoderName = "RAW Embedded JPEG (Skia)";
             if (orient is >= 2 and <= 8)
             {
-                using var image = new MagickImage(jpegBytes);
-                if (image.Orientation is OrientationType.Undefined or OrientationType.TopLeft)
-                    image.Orientation = ToMagickOrientation(orient);
-                image.AutoOrient();
-                bmp = MagickToAvaloniaBitmap(image);
-                decoderName = "RAW Embedded JPEG (AutoOrient)";
-            }
-            else
-            {
-                using var ms = new MemoryStream(jpegBytes, writable: false);
-                bmp = new Bitmap(ms);
-                decoderName = "RAW Embedded JPEG (Skia)";
+                var oriented = OrientBitmap(bmp, orient);
+                bmp.Dispose();
+                bmp = oriented;
+                decoderName = "RAW Embedded JPEG (Skia · AutoOrient)";
             }
 
             sw.Stop();
