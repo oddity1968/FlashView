@@ -651,4 +651,81 @@ public sealed class OrganizerCoreTests
             try { Directory.Delete(workDir, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public async Task ExifService_ExtractsShootingExif_FromMultiSubIfdOrEmbeddedJpegRaw()
+    {
+        string workDir = Path.Combine(Path.GetTempPath(), $"FlashView_RawExif_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(workDir);
+        try
+        {
+            // Build a JPEG containing rich EXIF shooting metadata (Make, Model, ExposureTime, FNumber, ISO, FocalLength)
+            string jpegPath = Path.Combine(workDir, "sample.jpg");
+            using (var img = new MagickImage(new MagickColor("#334155"), 320, 240))
+            {
+                var exif = new ExifProfile();
+                exif.SetValue(ExifTag.Make, "SONY");
+                exif.SetValue(ExifTag.Model, "ILCE-7M4");
+                exif.SetValue(ExifTag.ExposureTime, new Rational(1, 250));
+                exif.SetValue(ExifTag.FNumber, new Rational(28, 10));
+                exif.SetValue(ExifTag.ISOSpeedRatings, new ushort[] { 400 });
+                exif.SetValue(ExifTag.FocalLength, new Rational(50, 1));
+                exif.SetValue(ExifTag.DateTimeOriginal, "2026:01:16 12:30:04");
+                img.SetProfile(exif);
+                img.Format = MagickFormat.Jpeg;
+                img.Write(jpegPath);
+            }
+
+            // Verify JPEG EXIF extraction
+            var jpegInfo = await Services.ExifService.ExtractAsync(new Models.ImageEntry(new FileInfo(jpegPath)), null);
+            Assert.Contains(jpegInfo.CameraRows, r => r.Label == "제조사" && r.Value == "SONY");
+            Assert.Contains(jpegInfo.CameraRows, r => r.Label == "조리개");
+            Assert.Contains(jpegInfo.CameraRows, r => r.Label == "셔터 속도");
+            Assert.Contains(jpegInfo.CameraRows, r => r.Label == "ISO");
+
+            // Build a synthetic .ARW file with >= 64KB padding before the embedded EXIF JPEG
+            string rawPath = Path.Combine(workDir, "ODD03260.ARW");
+            byte[] pad = new byte[96 * 1024];
+            byte[] jpgBytes = File.ReadAllBytes(jpegPath);
+            // Pad JPEG to >= 48KB so ExtractLargestEmbeddedJpeg picks it up as a full RAW preview
+            byte[] rawBytes = new byte[pad.Length + jpgBytes.Length + 60 * 1024];
+            Buffer.BlockCopy(jpgBytes, 0, rawBytes, pad.Length, jpgBytes.Length);
+            // Copy a valid JPEG header+body >= 48KB by writing a larger high-detail image
+            using (var big = new MagickImage(new MagickColor("#0EA5E9"), 1600, 1066))
+            {
+                var exif = new ExifProfile();
+                exif.SetValue(ExifTag.Make, "SONY");
+                exif.SetValue(ExifTag.Model, "ILCE-7M4");
+                exif.SetValue(ExifTag.ExposureTime, new Rational(1, 320));
+                exif.SetValue(ExifTag.FNumber, new Rational(40, 10));
+                exif.SetValue(ExifTag.ISOSpeedRatings, new ushort[] { 800 });
+                exif.SetValue(ExifTag.FocalLength, new Rational(85, 1));
+                exif.SetValue(ExifTag.DateTimeOriginal, "2026:01:16 12:30:04");
+                big.SetProfile(exif);
+                big.Format = MagickFormat.Jpeg;
+                big.Quality = 100;
+                big.AddNoise(NoiseType.Gaussian);
+                jpgBytes = big.ToByteArray();
+            }
+            Assert.True(jpgBytes.Length >= 48 * 1024, $"Expected >=48KB JPEG, got {jpgBytes.Length}");
+            using (var fs = File.Create(rawPath))
+            {
+                fs.Write(pad, 0, pad.Length);
+                fs.Write(jpgBytes, 0, jpgBytes.Length);
+            }
+
+            var rawInfo = await Services.ExifService.ExtractAsync(new Models.ImageEntry(new FileInfo(rawPath)), null);
+            Assert.Contains(rawInfo.CameraRows, r => r.Label == "제조사" && r.Value == "SONY");
+            Assert.Contains(rawInfo.CameraRows, r => r.Label == "카메라" && r.Value == "ILCE-7M4");
+            Assert.Contains(rawInfo.CameraRows, r => r.Label == "조리개");
+            Assert.Contains(rawInfo.CameraRows, r => r.Label == "셔터 속도");
+            Assert.Contains(rawInfo.CameraRows, r => r.Label == "ISO");
+            Assert.Contains(rawInfo.CameraRows, r => r.Label == "초점 거리");
+            Assert.Contains(rawInfo.CameraRows, r => r.Label == "촬영 일시");
+        }
+        finally
+        {
+            try { Directory.Delete(workDir, recursive: true); } catch { }
+        }
+    }
 }

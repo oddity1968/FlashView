@@ -3,7 +3,7 @@
 > **이 파일은 PC를 옮겨 다닐 때 작업을 즉시 이어가기 위한 단일 기준 문서(Single Source of Truth)입니다.**
 > 작업을 마치고 푸시하기 전 반드시 최신 상태로 업데이트하세요.
 
-- **현재 개발 버전**: `v1.4.9` (`.NET 10`, `Avalonia 11.2.3`)
+- **현재 개발 버전**: `v1.4.10` (`.NET 10`, `Avalonia 11.2.3`)
 - **최종 업데이트**: `2027-01-02`
 - **기준 아키텍처**: `Core 통합형 + 선택형 로컬 AI 모듈`
 
@@ -33,6 +33,7 @@
   - 메인 뷰어 폴더 바로가기 스캔 연동, 폴더 드래그 앤 드롭, 우클릭 컨텍스트 메뉴, `🧠 AI 분석` 원클릭 실행 & `🧩 AI·확장` 모달
   - **이음오피스 스타일 인디고 디자인 시스템 & 2단 헤더 UI 개편** (`App.axaml`, `MainWindow.axaml`, `OrganizerWindow.axaml` — 시작 카드, 스캔 전 사이드바 자동 숨김, `ToggleButton.secondaryBtn` 곡률 통일, `2. 저장할 위치` 용어 개선)
   - **꿀뷰 스타일 폴더·압축 파일(`.zip`/`.cbz`)·만화책 뷰어 & RAW EXIF SubIFD 수정 (`v1.4.9`)** (`ArchiveImageService.cs`, `ReadingHistoryService.cs`, `FolderScannerService.cs`, `ImageDecoderService.cs`, `ExifService.cs`, `MainWindow.axaml/.cs`, `SettingsWindow.axaml/.cs`) — 하위 폴더 자연 정렬 일괄 로드, `.zip`/`.cbz` 메모리 직접 디코딩/썸네일/EXIF, 형제 폴더·압축 권 자동 이동(`Ctrl+PgDn`/`PgUp`), 두 장 보기(`D`)/우→좌(`B`)/표지 단독(`Shift+D`)/가로 폭 맞춤(`W`), 마지막 읽은 페이지 이어보기, 단일 `📂 열기` 통합 UI, 및 RAW 파일 `ExifSubIfdDirectory` 누락 폴백 수정
+  - **소니 `.ARW` 등 다중 `ExifSubIfdDirectory` RAW 메타데이터 수정 (`v1.4.10`)** (`Services/ExifService.cs`, `Organizer/PhotoScanner.cs`) — `0x014A`(SubIFDs) 뒤에 위치한 `0x8769`(ExifIFD) 촬영 정보를 모두 순회하도록 수정, `HasShootingExif` 검사 및 내장 JPEG EXIF 병합 폴백 추가
   - **뷰어·하단 필름스트립 고속화 & 대문자 `.JPG` 세로 자동 회전 수정 (`v1.4.8`)** (`ImageDecoderService.cs`, `ExifService.cs`, `ThumbnailCacheService.cs`, `MainWindow.axaml.cs`) — 128KB 헤더 EXIF 고속 파싱(직접 `APP1 Exif` TIFF 리더 + XMP `tiff:Orientation` + `MagickImage.Ping` 폴백), 확장자 소문자 정규화(`.ToLowerInvariant()`)로 대문자 `.JPG`/`.WEBP`/`.GIF` 자동 회전 누락 수정, 필름스트립 IFD1 내장 썸네일 추출(이중 회전 방지), `128px` 최적화, Thumbnail-First 즉시 표시, `ScrollIntoView` 지연 실행 및 메인-필름스트립 I/O 우선순위 분리
   - **사진 정리 단축키 사용자 지정 · 도움말 최신화 · 설정 창 UI 수정 (`v1.4.8`)** (`AppSettings.cs`, `SettingsWindow.axaml/.cs`, `OrganizerWindow.axaml/.cs`, `MainWindow.axaml/.cs`) — `OrganizerDefinitions` 17종 추가 및 그룹별 충돌 검사 분리, 뷰어·정리 도움말 전면 현행화, `SettingsWindow` `ScrollViewer` 하단 잘림 수정(`Padding` → 내부 `Grid Margin="24,20,24,28"`, `ClipToBounds="True"`, 하단 바 `ZIndex="2"`) 및 `등록 상태` 카드 너비 제한(`MaxWidth="420"`)
   - **메타데이터 스캔 고속화** (`PhotoScanner.ReadMetadata` 128KB 헤더 우선 읽기 + 전체 파싱 폴백, `EnumerateFileSystemInfos` 단일 패스 열거, `OrganizerCacheDb` `has_visual` 플래그 기반 빠른 스캔 캐시 & 자동 업그레이드)

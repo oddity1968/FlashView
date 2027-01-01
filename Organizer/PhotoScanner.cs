@@ -526,15 +526,35 @@ public static class PhotoScanner
         string make = "", model = "", lens = "";
         double? lat = null, lon = null;
 
-        var subIfd = dirs.OfType<ExifSubIfdDirectory>().FirstOrDefault();
-        var ifd0 = dirs.OfType<ExifIfd0Directory>().FirstOrDefault();
-        var gps = dirs.OfType<GpsDirectory>().FirstOrDefault();
+        var subIfds = dirs.OfType<ExifSubIfdDirectory>().ToList();
+        var ifd0s = dirs.OfType<ExifIfd0Directory>().ToList();
+        var gpsList = dirs.OfType<GpsDirectory>().ToList();
+
+        static string? FirstTagString(IEnumerable<MetadataExtractor.Directory> list, int tag)
+        {
+            foreach (var d in list)
+            {
+                string? s = d.GetString(tag);
+                if (!string.IsNullOrWhiteSpace(s)) return s;
+            }
+            return null;
+        }
+
+        static string FirstTagDesc(IEnumerable<MetadataExtractor.Directory> list, int tag)
+        {
+            foreach (var d in list)
+            {
+                string? s = d.GetDescription(tag);
+                if (!string.IsNullOrWhiteSpace(s)) return s.Trim();
+            }
+            return "";
+        }
 
         string?[] dateCandidates =
         [
-            subIfd?.GetString(ExifDirectoryBase.TagDateTimeOriginal),
-            subIfd?.GetString(ExifDirectoryBase.TagDateTimeDigitized),
-            ifd0?.GetString(ExifDirectoryBase.TagDateTime)
+            FirstTagString(subIfds, ExifDirectoryBase.TagDateTimeOriginal),
+            FirstTagString(subIfds, ExifDirectoryBase.TagDateTimeDigitized),
+            FirstTagString(ifd0s, ExifDirectoryBase.TagDateTime)
         ];
 
         string[] formats = ["yyyy:MM:dd HH:mm:ss", "yyyy-MM-dd HH:mm:ss"];
@@ -548,18 +568,20 @@ public static class PhotoScanner
             }
         }
 
-        make = (ifd0?.GetDescription(ExifDirectoryBase.TagMake) ?? "").Trim();
-        model = (ifd0?.GetDescription(ExifDirectoryBase.TagModel) ?? "").Trim();
-        lens = (subIfd?.GetDescription(ExifDirectoryBase.TagLensModel) ?? "").Trim();
+        make = FirstTagDesc(ifd0s, ExifDirectoryBase.TagMake);
+        model = FirstTagDesc(ifd0s, ExifDirectoryBase.TagModel);
+        lens = FirstTagDesc(subIfds, ExifDirectoryBase.TagLensModel);
+        if (string.IsNullOrEmpty(lens))
+            lens = FirstTagDesc(subIfds, ExifDirectoryBase.TagLensSpecification);
 
-        if (subIfd is not null)
+        foreach (var subIfd in subIfds)
         {
-            if (subIfd.TryGetInt32(ExifDirectoryBase.TagExifImageWidth, out int ew) && ew > 0) width = ew;
-            if (subIfd.TryGetInt32(ExifDirectoryBase.TagExifImageHeight, out int eh) && eh > 0) height = eh;
+            if (width == 0 && subIfd.TryGetInt32(ExifDirectoryBase.TagExifImageWidth, out int ew) && ew > 0) width = ew;
+            if (height == 0 && subIfd.TryGetInt32(ExifDirectoryBase.TagExifImageHeight, out int eh) && eh > 0) height = eh;
         }
 
-        var geo = gps?.GetGeoLocation();
-        if (geo is not null && !geo.IsZero)
+        var geo = gpsList.Select(g => g.GetGeoLocation()).FirstOrDefault(g => g is not null && !g.IsZero);
+        if (geo is not null)
         {
             lat = geo.Latitude;
             lon = geo.Longitude;

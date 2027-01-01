@@ -7,6 +7,47 @@ namespace FlashView.Services;
 
 public static class ExifService
 {
+    private static readonly HashSet<string> RawExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".cr2", ".cr3", ".nef", ".arw", ".dng", ".orf", ".rw2", ".raf", ".pef", ".srw"
+    };
+
+    private static bool HasShootingExif(IReadOnlyList<MetadataExtractor.Directory>? dirs)
+    {
+        if (dirs is null) return false;
+        foreach (var sub in dirs.OfType<ExifSubIfdDirectory>())
+        {
+            if (sub.ContainsTag(ExifDirectoryBase.TagExposureTime) ||
+                sub.ContainsTag(ExifDirectoryBase.TagFNumber) ||
+                sub.ContainsTag(ExifDirectoryBase.TagIsoEquivalent) ||
+                sub.ContainsTag(ExifDirectoryBase.TagFocalLength) ||
+                sub.ContainsTag(ExifDirectoryBase.TagLensModel) ||
+                sub.ContainsTag(ExifDirectoryBase.TagDateTimeOriginal))
+                return true;
+        }
+        return false;
+    }
+
+    private static string? GetFromSubIfds(IReadOnlyList<MetadataExtractor.Directory> dirs, int tag)
+    {
+        foreach (var sub in dirs.OfType<ExifSubIfdDirectory>())
+        {
+            string? val = sub.GetDescription(tag);
+            if (!string.IsNullOrWhiteSpace(val)) return val;
+        }
+        return null;
+    }
+
+    private static string? GetFromIfd0s(IReadOnlyList<MetadataExtractor.Directory> dirs, int tag)
+    {
+        foreach (var ifd0 in dirs.OfType<ExifIfd0Directory>())
+        {
+            string? val = ifd0.GetDescription(tag);
+            if (!string.IsNullOrWhiteSpace(val)) return val;
+        }
+        return null;
+    }
+
     public static Task<ExifInfo> ExtractAsync(ImageEntry entry, DecodedImage? decoded, CancellationToken ct = default)
     {
         return Task.Run(() => Extract(entry, decoded, ct), ct);
@@ -72,34 +113,70 @@ public static class ExifService
                     }
                 }
 
-                if (directories is null || !directories.OfType<ExifSubIfdDirectory>().Any())
+                if (!HasShootingExif(directories))
                 {
-                    directories = ImageMetadataReader.ReadMetadata(entry.FullPath);
+                    try
+                    {
+                        directories = ImageMetadataReader.ReadMetadata(entry.FullPath);
+                    }
+                    catch
+                    {
+                        // Keep whatever header directories we already read
+                    }
+                }
+
+                // Fallback for RAW files whose shooting EXIF is only accessible inside the embedded JPEG preview
+                if (!HasShootingExif(directories) && RawExtensions.Contains(Path.GetExtension(entry.FullPath)))
+                {
+                    try
+                    {
+                        byte[]? embeddedJpeg = ImageDecoderService.ExtractLargestEmbeddedJpeg(entry.FullPath);
+                        if (embeddedJpeg is not null && embeddedJpeg.Length > 0)
+                        {
+                            using var ms = new MemoryStream(embeddedJpeg, writable: false);
+                            var embeddedDirs = ImageMetadataReader.ReadMetadata(ms);
+                            if (directories is null)
+                                directories = embeddedDirs;
+                            else
+                                directories = directories.Concat(embeddedDirs).ToList();
+                        }
+                    }
+                    catch
+                    {
+                        // Ignore embedded JPEG EXIF errors
+                    }
                 }
             }
 
-            var ifd0 = directories.OfType<ExifIfd0Directory>().FirstOrDefault();
-            var subIfd = directories.OfType<ExifSubIfdDirectory>().FirstOrDefault();
-            var gps = directories.OfType<GpsDirectory>().FirstOrDefault();
+            if (directories is null || directories.Count == 0)
+                return info;
 
-            AddIfNotEmpty(info.CameraRows, "제조사", ifd0?.GetDescription(ExifDirectoryBase.TagMake));
-            AddIfNotEmpty(info.CameraRows, "카메라", ifd0?.GetDescription(ExifDirectoryBase.TagModel));
-            AddIfNotEmpty(info.CameraRows, "렌즈", subIfd?.GetDescription(ExifDirectoryBase.TagLensModel));
-            AddIfNotEmpty(info.CameraRows, "초점 거리", subIfd?.GetDescription(ExifDirectoryBase.TagFocalLength));
-            AddIfNotEmpty(info.CameraRows, "조리개", subIfd?.GetDescription(ExifDirectoryBase.TagFNumber));
-            AddIfNotEmpty(info.CameraRows, "셔터 속도", subIfd?.GetDescription(ExifDirectoryBase.TagExposureTime));
-            AddIfNotEmpty(info.CameraRows, "ISO", subIfd?.GetDescription(ExifDirectoryBase.TagIsoEquivalent));
-            AddIfNotEmpty(info.CameraRows, "노출 보정", subIfd?.GetDescription(ExifDirectoryBase.TagExposureBias));
-            AddIfNotEmpty(info.CameraRows, "촬영 일시", subIfd?.GetDescription(ExifDirectoryBase.TagDateTimeOriginal));
+            string? dateOriginal = GetFromSubIfds(directories, ExifDirectoryBase.TagDateTimeOriginal)
+                                   ?? GetFromSubIfds(directories, ExifDirectoryBase.TagDateTimeDigitized)
+                                   ?? GetFromIfd0s(directories, ExifDirectoryBase.TagDateTime);
+            string? lens = GetFromSubIfds(directories, ExifDirectoryBase.TagLensModel)
+                           ?? GetFromSubIfds(directories, ExifDirectoryBase.TagLensSpecification);
 
-            AddIfNotEmpty(info.ExtraRows, "화이트 밸런스", subIfd?.GetDescription(ExifDirectoryBase.TagWhiteBalanceMode));
-            AddIfNotEmpty(info.ExtraRows, "측광 모드", subIfd?.GetDescription(ExifDirectoryBase.TagMeteringMode));
-            AddIfNotEmpty(info.ExtraRows, "플래시", subIfd?.GetDescription(ExifDirectoryBase.TagFlash));
-            AddIfNotEmpty(info.ExtraRows, "색 공간", subIfd?.GetDescription(ExifDirectoryBase.TagColorSpace));
-            AddIfNotEmpty(info.ExtraRows, "소프트웨어", ifd0?.GetDescription(ExifDirectoryBase.TagSoftware));
+            AddIfNotEmpty(info.CameraRows, "제조사", GetFromIfd0s(directories, ExifDirectoryBase.TagMake));
+            AddIfNotEmpty(info.CameraRows, "카메라", GetFromIfd0s(directories, ExifDirectoryBase.TagModel));
+            AddIfNotEmpty(info.CameraRows, "렌즈", lens);
+            AddIfNotEmpty(info.CameraRows, "초점 거리", GetFromSubIfds(directories, ExifDirectoryBase.TagFocalLength));
+            AddIfNotEmpty(info.CameraRows, "조리개", GetFromSubIfds(directories, ExifDirectoryBase.TagFNumber));
+            AddIfNotEmpty(info.CameraRows, "셔터 속도", GetFromSubIfds(directories, ExifDirectoryBase.TagExposureTime));
+            AddIfNotEmpty(info.CameraRows, "ISO", GetFromSubIfds(directories, ExifDirectoryBase.TagIsoEquivalent));
+            AddIfNotEmpty(info.CameraRows, "노출 보정", GetFromSubIfds(directories, ExifDirectoryBase.TagExposureBias));
+            AddIfNotEmpty(info.CameraRows, "촬영 일시", dateOriginal);
 
-            var loc = gps?.GetGeoLocation();
-            if (loc is not null && !loc.IsZero)
+            AddIfNotEmpty(info.ExtraRows, "화이트 밸런스", GetFromSubIfds(directories, ExifDirectoryBase.TagWhiteBalanceMode));
+            AddIfNotEmpty(info.ExtraRows, "측광 모드", GetFromSubIfds(directories, ExifDirectoryBase.TagMeteringMode));
+            AddIfNotEmpty(info.ExtraRows, "플래시", GetFromSubIfds(directories, ExifDirectoryBase.TagFlash));
+            AddIfNotEmpty(info.ExtraRows, "색 공간", GetFromSubIfds(directories, ExifDirectoryBase.TagColorSpace));
+            AddIfNotEmpty(info.ExtraRows, "소프트웨어", GetFromIfd0s(directories, ExifDirectoryBase.TagSoftware));
+
+            var loc = directories.OfType<GpsDirectory>()
+                .Select(g => g.GetGeoLocation())
+                .FirstOrDefault(l => l is not null && !l.IsZero);
+            if (loc is not null)
             {
                 info.ExtraRows.Add(new ExifRow
                 {
