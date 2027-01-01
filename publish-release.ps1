@@ -118,6 +118,9 @@ if ($UploadToGitHub) {
     if ([string]::IsNullOrWhiteSpace($ReleaseNotes)) {
         $ReleaseNotes = "FlashView $tag Release (Windows · macOS · Linux)"
     }
+    if ($ReleaseNotes -notmatch "Windows의 PC 보호") {
+        $ReleaseNotes = $ReleaseNotes.TrimEnd() + "`n`n---`n> **💡 Windows 최초 실행 안내:** 유료 코드 서명 없이 무료 배포되는 신규 빌드에서 **""Windows의 PC 보호""** 창이 뜰 수 있습니다. **`추가 정보` → `실행`**을 누르거나 파일 속성에서 **`차단 해제`**를 체크하면 정상 실행됩니다. *(1회만 허용하면 이후에는 뜨지 않습니다.)*"
+    }
 
     # Ensure tag exists on current HEAD and is pushed so GitHub auto-generates Source code (zip/tar.gz) from latest commit
     $localTag = (& git -C $ProjectDir tag -l $tag)
