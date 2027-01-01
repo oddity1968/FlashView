@@ -81,6 +81,7 @@ public partial class SettingsWindow : Window
         ChkLoopNav.IsChecked = ResultSettings.LoopNavigation;
         ChkFilmstripStart.IsChecked = ResultSettings.ShowFilmstripOnStart;
         ChkSpeedBadge.IsChecked = ResultSettings.ShowSpeedBadge;
+        ChkFastRawPreview.IsChecked = ResultSettings.PreferFastRawPreview;
         ChkConfirmDelete.IsChecked = ResultSettings.ConfirmBeforeDelete;
 
         SelectComboByTag(CmbCacheLimit, ResultSettings.CacheMemoryLimitMB.ToString());
@@ -430,6 +431,7 @@ public partial class SettingsWindow : Window
         ResultSettings.LoopNavigation = ChkLoopNav.IsChecked == true;
         ResultSettings.ShowFilmstripOnStart = ChkFilmstripStart.IsChecked == true;
         ResultSettings.ShowSpeedBadge = ChkSpeedBadge.IsChecked == true;
+        ResultSettings.PreferFastRawPreview = ChkFastRawPreview.IsChecked == true;
         ResultSettings.ConfirmBeforeDelete = ChkConfirmDelete.IsChecked == true;
 
         if (int.TryParse(GetComboTag(CmbCacheLimit, "512"), out int cacheMb))

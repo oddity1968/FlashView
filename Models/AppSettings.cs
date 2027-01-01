@@ -95,6 +95,7 @@ public sealed class AppSettings
     public bool LoopNavigation { get; set; } = true;
     public bool ShowFilmstripOnStart { get; set; } = true;
     public bool ShowSpeedBadge { get; set; } = true;
+    public bool PreferFastRawPreview { get; set; } = true;
     public bool ConfirmBeforeDelete { get; set; } = false;
 
     public int CacheMemoryLimitMB { get; set; } = 512;
@@ -134,6 +135,7 @@ public sealed class AppSettings
             LoopNavigation = LoopNavigation,
             ShowFilmstripOnStart = ShowFilmstripOnStart,
             ShowSpeedBadge = ShowSpeedBadge,
+            PreferFastRawPreview = PreferFastRawPreview,
             ConfirmBeforeDelete = ConfirmBeforeDelete,
             CacheMemoryLimitMB = CacheMemoryLimitMB,
             PrefetchCount = PrefetchCount,

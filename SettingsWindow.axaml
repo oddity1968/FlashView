@@ -100,6 +100,16 @@
                         <Border Classes="settingCard">
                             <Grid ColumnDefinitions="*,Auto">
                                 <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                    <TextBlock Text="RAW 빠른 보기 (내장 JPEG 우선)" FontSize="14" FontWeight="SemiBold"/>
+                                    <TextBlock Text="RAW 파일 열기 시 내장 JPEG 미리보기를 먼저 추출해 즉시 표시합니다. 끄면 LibRaw 전체 현상으로 더 정밀하게 엽니다." FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                </StackPanel>
+                                <CheckBox x:Name="ChkFastRawPreview" Grid.Column="1" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+
+                        <Border Classes="settingCard">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
                                     <TextBlock Text="삭제 전 확인 메시지 표시" FontSize="14" FontWeight="SemiBold"/>
                                     <TextBlock Text="끄면 Delete 키로 즉시 휴지통으로 보냅니다 (빠른 사진 정리 추천)." FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,0"/>
                                 </StackPanel>

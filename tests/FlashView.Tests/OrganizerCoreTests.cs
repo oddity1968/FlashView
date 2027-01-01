@@ -419,6 +419,21 @@ public sealed class OrganizerCoreTests
             Assert.NotNull(extracted);
             Assert.Equal(expectedJpgBytes.Length, extracted!.Length);
             Assert.Equal(expectedJpgBytes, extracted);
+
+            EnsureAvaloniaInitialized();
+            var prevFast = Services.ImageDecoderService.PreferFastRawEmbeddedPreview;
+            try
+            {
+                Services.ImageDecoderService.PreferFastRawEmbeddedPreview = true;
+                var decoded = Services.ImageDecoderService.DecodeFull(fakeArw);
+                Assert.Equal(1024, decoded.PixelWidth);
+                Assert.Equal(768, decoded.PixelHeight);
+                Assert.StartsWith("RAW Embedded JPEG", decoded.DecoderUsed);
+            }
+            finally
+            {
+                Services.ImageDecoderService.PreferFastRawEmbeddedPreview = prevFast;
+            }
         }
         finally
         {

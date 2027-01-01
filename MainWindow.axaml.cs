@@ -124,7 +124,11 @@ public partial class MainWindow : Window
 
     private void ApplySettings(AppSettings settings, bool isStartup)
     {
+        bool rawModeChanged = !isStartup && _settings.PreferFastRawPreview != settings.PreferFastRawPreview;
         _settings = settings;
+        ImageDecoderService.PreferFastRawEmbeddedPreview = settings.PreferFastRawPreview;
+        if (rawModeChanged)
+            _imageCache.Clear();
         App.ApplyTheme(settings.Theme);
         _imageCache.Configure(settings.CacheMemoryLimitMB, settings.PrefetchCount);
 

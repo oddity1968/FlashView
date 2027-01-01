@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -13,6 +14,8 @@ namespace FlashView.Services;
 
 public static class ImageDecoderService
 {
+    public static bool PreferFastRawEmbeddedPreview { get; set; } = true;
+
     private static readonly HashSet<string> SkiaFastExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".jpg", ".jpeg", ".jfif", ".png", ".bmp", ".ico"
@@ -36,6 +39,14 @@ public static class ImageDecoderService
             var animResult = TryDecodeAnimatedOrStatic(filePath, sw, ct);
             if (animResult is not null)
                 return animResult;
+        }
+
+        // 1.5 Fast RAW embedded JPEG path (BandiView-style 20-50ms vs 2s+ full demosaic)
+        if (PreferFastRawEmbeddedPreview && RawExtensions.Contains(ext))
+        {
+            var rawResult = TryDecodeFullRawEmbedded(filePath, sw);
+            if (rawResult is not null)
+                return rawResult;
         }
 
         // 2. Fast native Skia path for standard formats (blazing fast on Windows, macOS & Linux)
@@ -337,36 +348,94 @@ public static class ImageDecoderService
         return null;
     }
 
+    public static DecodedImage? TryDecodeFullRawEmbedded(string filePath, Stopwatch? sw = null)
+    {
+        sw ??= Stopwatch.StartNew();
+        try
+        {
+            byte[]? jpegBytes = ExtractLargestEmbeddedJpeg(filePath);
+            if (jpegBytes is null) return null;
+
+            int orient = GetExifOrientation(filePath);
+            if (orient <= 1)
+                orient = GetExifOrientation(jpegBytes);
+
+            Bitmap bmp;
+            string decoderName;
+            if (orient is >= 2 and <= 8)
+            {
+                using var image = new MagickImage(jpegBytes);
+                if (image.Orientation is OrientationType.Undefined or OrientationType.TopLeft)
+                    image.Orientation = ToMagickOrientation(orient);
+                image.AutoOrient();
+                bmp = MagickToAvaloniaBitmap(image);
+                decoderName = "RAW Embedded JPEG (AutoOrient)";
+            }
+            else
+            {
+                using var ms = new MemoryStream(jpegBytes, writable: false);
+                bmp = new Bitmap(ms);
+                decoderName = "RAW Embedded JPEG (Skia)";
+            }
+
+            sw.Stop();
+            int w = bmp.PixelSize.Width;
+            int h = bmp.PixelSize.Height;
+            return new DecodedImage
+            {
+                FullPath = filePath,
+                Image = bmp,
+                PixelWidth = w,
+                PixelHeight = h,
+                EstimatedMemoryBytes = (long)w * h * 4,
+                DecodeTimeMs = sw.Elapsed.TotalMilliseconds,
+                DecoderUsed = decoderName
+            };
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public static byte[]? ExtractLargestEmbeddedJpeg(string filePath)
     {
+        byte[]? rented = null;
         try
         {
             using var fs = new FileStream(
                 filePath, FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete, 65536, FileOptions.SequentialScan);
 
-            long len = Math.Min(fs.Length, 24L * 1024 * 1024); // Embedded previews reside within first 24MB
+            int len = (int)Math.Min(fs.Length, 24L * 1024 * 1024); // Embedded previews reside within first 24MB
             if (len < 64 * 1024) return null;
 
-            byte[] buf = new byte[len];
+            rented = ArrayPool<byte>.Shared.Rent(len);
             int readTotal = 0;
-            while (readTotal < buf.Length)
+            while (readTotal < len)
             {
-                int r = fs.Read(buf, readTotal, buf.Length - readTotal);
+                int r = fs.Read(rented, readTotal, len - readTotal);
                 if (r <= 0) break;
                 readTotal += r;
             }
 
-            // Find the largest valid JPEG stream (SOI: FF D8 FF [E0/E1/DB/C0/C4]) in the RAW container
+            ReadOnlySpan<byte> span = rented.AsSpan(0, readTotal);
+
+            // Find the largest valid JPEG stream (SOI: FF D8 FF [E0/E1/DB/C0/C4]) via SIMD IndexOf(0xFF)
             int bestStart = -1;
             int bestLength = 0;
             int i = 0;
             while (i + 3 < readTotal)
             {
-                if (buf[i] == 0xFF && buf[i + 1] == 0xD8 && buf[i + 2] == 0xFF &&
-                    (buf[i + 3] is 0xE0 or 0xE1 or 0xDB or 0xC0 or 0xC4))
+                int rel = span.Slice(i).IndexOf((byte)0xFF);
+                if (rel < 0) break;
+                i += rel;
+                if (i + 3 >= readTotal) break;
+
+                if (span[i + 1] == 0xD8 && span[i + 2] == 0xFF &&
+                    (span[i + 3] is 0xE0 or 0xE1 or 0xDB or 0xC0 or 0xC4))
                 {
-                    int jpegLen = MeasureJpegLength(buf, i, readTotal);
+                    int jpegLen = MeasureJpegLength(span, i);
                     if (jpegLen > bestLength)
                     {
                         bestLength = jpegLen;
@@ -384,25 +453,36 @@ public static class ImageDecoderService
             // Require at least 48KB so tiny 160x120 EXIF thumbnails don't replace real previews
             if (bestStart >= 0 && bestLength >= 48 * 1024)
             {
-                return buf.AsSpan(bestStart, bestLength).ToArray();
+                return span.Slice(bestStart, bestLength).ToArray();
             }
         }
         catch { }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<byte>.Shared.Return(rented);
+        }
         return null;
     }
 
-    private static int MeasureJpegLength(byte[] buf, int start, int limit)
+    private static int MeasureJpegLength(ReadOnlySpan<byte> buf, int start)
     {
+        int limit = buf.Length;
         int pos = start + 2;
         bool sawSos = false;
 
         while (pos + 1 < limit)
         {
-            if (buf[pos] != 0xFF)
+            if (sawSos)
             {
-                if (!sawSos) return 0;
-                pos++;
-                continue;
+                int rel = buf.Slice(pos).IndexOf((byte)0xFF);
+                if (rel < 0) return 0;
+                pos += rel;
+                if (pos + 1 >= limit) return 0;
+            }
+            else if (buf[pos] != 0xFF)
+            {
+                return 0;
             }
 
             byte marker = buf[pos + 1];
