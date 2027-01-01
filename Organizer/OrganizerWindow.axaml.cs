@@ -363,18 +363,23 @@ public partial class OrganizerWindow : Window
             TxtProgress.Text = $"{p.Stage}  {p.Scanned:N0} / {p.Total:N0}{hitNote}";
         });
 
+        bool fastOnly = BtnFastScan?.IsChecked == true;
         try
         {
             var (items, summary) = await PhotoScanner.ScanAsync(
-                validFolders, _cacheDb, _referenceFolder, progress, cts.Token);
+                validFolders, _cacheDb, _referenceFolder, progress, cts.Token, fastMetadataOnly: fastOnly);
 
             _allItems = items;
             ReclassifyAll(preserveSelection: false);
 
             double secs = summary.ElapsedMs / 1000.0;
             int cachePct = summary.TotalFiles > 0 ? (int)Math.Round(summary.CacheHits * 100.0 / summary.TotalFiles) : 0;
-            TxtScanStats.Text = $"{summary.TotalFiles:N0}개 · 캐시 {cachePct}% · {secs:F1}초";
-            SetStatus($"스캔 완료: 총 {summary.TotalFiles:N0}개 (중복/유사/연사 {_classification.AllClusters.Count:N0}그룹 감지)");
+            TxtScanStats.Text = fastOnly
+                ? $"{summary.TotalFiles:N0}개 · 빠른 정리 · {secs:F1}초"
+                : $"{summary.TotalFiles:N0}개 · 캐시 {cachePct}% · {secs:F1}초";
+            SetStatus(fastOnly
+                ? $"빠른 정리 스캔 완료: 총 {summary.TotalFiles:N0}개 ({secs:F1}초 · 날짜/장소/형식 즉시 정리 가능)"
+                : $"스캔 완료: 총 {summary.TotalFiles:N0}개 (중복/유사/연사 {_classification.AllClusters.Count:N0}그룹 감지)");
         }
         catch (OperationCanceledException)
         {

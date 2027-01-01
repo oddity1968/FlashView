@@ -41,15 +41,17 @@ public static class PhotoScanner
         OrganizerCacheDb? cacheDb = null,
         string? referenceFolder = null,
         IProgress<ScanProgress>? progress = null,
-        CancellationToken ct = default)
-        => ScanAsync([sourceFolder], cacheDb, referenceFolder, progress, ct);
+        CancellationToken ct = default,
+        bool fastMetadataOnly = false)
+        => ScanAsync([sourceFolder], cacheDb, referenceFolder, progress, ct, fastMetadataOnly);
 
     public static async Task<(List<OrganizerItem> Items, ScanSummary Summary)> ScanAsync(
         IReadOnlyList<string> sourceFolders,
         OrganizerCacheDb? cacheDb = null,
         string? referenceFolder = null,
         IProgress<ScanProgress>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool fastMetadataOnly = false)
     {
         var sw = Stopwatch.StartNew();
         var normalizedRoots = NormalizeRootFolders(sourceFolders);
@@ -116,7 +118,10 @@ public static class PhotoScanner
         int total = mediaFiles.Count;
         int scanned = 0;
         int cacheHits = 0;
-        progress?.Report(new ScanProgress(0, total, 0, "메타데이터 및 시각 특징 분석 중..."));
+        string scanStageLabel = fastMetadataOnly
+            ? "빠른 정리용 메타데이터 스캔 중..."
+            : "메타데이터 및 시각 특징 분석 중...";
+        progress?.Report(new ScanProgress(0, total, 0, scanStageLabel));
 
         var bag = new ConcurrentBag<OrganizerItem>();
         var newlyComputed = new ConcurrentBag<CachedFileRecord>();
@@ -130,7 +135,7 @@ public static class PhotoScanner
         await Parallel.ForEachAsync(mediaFiles, parallelOpts, (filePath, token) =>
         {
             token.ThrowIfCancellationRequested();
-            var (item, wasHit, cacheRec) = ScanOneWithCache(filePath, cachedMap, cullMap, normRefFolder);
+            var (item, wasHit, cacheRec) = ScanOneWithCache(filePath, cachedMap, cullMap, normRefFolder, fastMetadataOnly);
             if (item is not null)
                 bag.Add(item);
             if (wasHit)
@@ -140,60 +145,63 @@ public static class PhotoScanner
 
             int done = Interlocked.Increment(ref scanned);
             if (done % 20 == 0 || done == total)
-                progress?.Report(new ScanProgress(done, total, cacheHits, "메타데이터 및 시각 특징 분석 중..."));
+                progress?.Report(new ScanProgress(done, total, cacheHits, scanStageLabel));
 
             return ValueTask.CompletedTask;
         }).ConfigureAwait(false);
 
         var items = bag.ToList();
 
-        // Stage 2 & 3: Lazy Exact Duplicate Hashing ONLY for size-collision groups!
-        progress?.Report(new ScanProgress(total, total, cacheHits, "중복 파일 고속 해시 검증 중..."));
+        // Stage 2 & 3: Lazy Exact Duplicate Hashing ONLY for size-collision groups (skipped in fast metadata-only mode)
         var hashUpdated = new ConcurrentBag<CachedFileRecord>();
-
-        var sizeGroups = items
-            .Where(i => i.Size > 0 && !i.IsCorrupt)
-            .GroupBy(i => i.Size)
-            .Where(g => g.Count() >= 2)
-            .ToList();
-
-        var needPartial = sizeGroups
-            .SelectMany(g => g)
-            .Where(i => string.IsNullOrEmpty(i.PartialHash))
-            .ToList();
-
-        if (needPartial.Count > 0)
+        if (!fastMetadataOnly)
         {
-            await Parallel.ForEachAsync(needPartial, parallelOpts, (item, token) =>
+            progress?.Report(new ScanProgress(total, total, cacheHits, "중복 파일 고속 해시 검증 중..."));
+
+            var sizeGroups = items
+                .Where(i => i.Size > 0 && !i.IsCorrupt)
+                .GroupBy(i => i.Size)
+                .Where(g => g.Count() >= 2)
+                .ToList();
+
+            var needPartial = sizeGroups
+                .SelectMany(g => g)
+                .Where(i => string.IsNullOrEmpty(i.PartialHash))
+                .ToList();
+
+            if (needPartial.Count > 0)
             {
-                token.ThrowIfCancellationRequested();
-                item.PartialHash = ComputePartialHash(item.Path, item.Size);
-                hashUpdated.Add(ToCacheRecord(item));
-                return ValueTask.CompletedTask;
-            }).ConfigureAwait(false);
-        }
+                await Parallel.ForEachAsync(needPartial, parallelOpts, (item, token) =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    item.PartialHash = ComputePartialHash(item.Path, item.Size);
+                    hashUpdated.Add(ToCacheRecord(item));
+                    return ValueTask.CompletedTask;
+                }).ConfigureAwait(false);
+            }
 
-        var partialGroups = sizeGroups
-            .SelectMany(g => g)
-            .Where(i => !string.IsNullOrEmpty(i.PartialHash))
-            .GroupBy(i => (i.Size, i.PartialHash))
-            .Where(g => g.Count() >= 2)
-            .ToList();
+            var partialGroups = sizeGroups
+                .SelectMany(g => g)
+                .Where(i => !string.IsNullOrEmpty(i.PartialHash))
+                .GroupBy(i => (i.Size, i.PartialHash))
+                .Where(g => g.Count() >= 2)
+                .ToList();
 
-        var needFullSha = partialGroups
-            .SelectMany(g => g)
-            .Where(i => string.IsNullOrEmpty(i.Sha256))
-            .ToList();
+            var needFullSha = partialGroups
+                .SelectMany(g => g)
+                .Where(i => string.IsNullOrEmpty(i.Sha256))
+                .ToList();
 
-        if (needFullSha.Count > 0)
-        {
-            await Parallel.ForEachAsync(needFullSha, parallelOpts, (item, token) =>
+            if (needFullSha.Count > 0)
             {
-                token.ThrowIfCancellationRequested();
-                item.Sha256 = ComputeFileSha256(item.Path);
-                hashUpdated.Add(ToCacheRecord(item));
-                return ValueTask.CompletedTask;
-            }).ConfigureAwait(false);
+                await Parallel.ForEachAsync(needFullSha, parallelOpts, (item, token) =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    item.Sha256 = ComputeFileSha256(item.Path);
+                    hashUpdated.Add(ToCacheRecord(item));
+                    return ValueTask.CompletedTask;
+                }).ConfigureAwait(false);
+            }
         }
 
         // Companion Pairing: RAW+JPG, Live Photo (HEIC+MOV), and .xmp sidecars
@@ -220,7 +228,7 @@ public static class PhotoScanner
             }
         }
 
-        if (AiModuleManager.IsLocalAiReady)
+        if (!fastMetadataOnly && AiModuleManager.IsLocalAiReady)
         {
             await AiModuleManager.RunBatchAiAnalysisAsync(items, normalizedRoots[0], cacheDb, progress, ct).ConfigureAwait(false);
         }
@@ -247,7 +255,8 @@ public static class PhotoScanner
         string filePath,
         Dictionary<string, CachedFileRecord> cachedMap,
         Dictionary<string, CullMetadataRecord> cullMap,
-        string? normRefFolder)
+        string? normRefFolder,
+        bool fastMetadataOnly)
     {
         string ext = Path.GetExtension(filePath).TrimStart('.').ToLowerInvariant();
         string kind;
@@ -310,8 +319,8 @@ public static class PhotoScanner
         }
         else
         {
-            item = ScanFresh(fi, kind, inRef);
-            newRec = ToCacheRecord(item);
+            item = ScanFresh(fi, kind, inRef, fastMetadataOnly);
+            newRec = fastMetadataOnly ? null : ToCacheRecord(item);
         }
 
         // Apply persisted user culling metadata (SQLite first, else XMP sidecar if present)
@@ -330,7 +339,7 @@ public static class PhotoScanner
         return (item, wasHit, newRec);
     }
 
-    private static OrganizerItem ScanFresh(FileInfo fi, string kind, bool inRef)
+    private static OrganizerItem ScanFresh(FileInfo fi, string kind, bool inRef, bool fastMetadataOnly)
     {
         if (fi.Length == 0)
         {
@@ -380,7 +389,7 @@ public static class PhotoScanner
         ExposureIssue exposureIssue = ExposureIssue.None;
         bool isCorrupt = false;
 
-        if (kind is "image" or "raw")
+        if (!fastMetadataOnly && kind is "image" or "raw")
         {
             var feat = ExtractImageFeatures(fi.FullName, kind == "raw", ref width, ref height);
             if (feat.Failed)

@@ -522,6 +522,17 @@ public sealed class OrganizerCoreTests
             Assert.Contains(items, i => Path.GetFileName(i.Path) == "a1.jpg");
             Assert.Contains(items, i => Path.GetFileName(i.Path) == "a2.jpg");
             Assert.Contains(items, i => Path.GetFileName(i.Path) == "b1.jpg");
+
+            // Fast metadata-only mode should skip visual hashing & SHA-256 while preserving file/EXIF metadata
+            var (fastItems, fastSummary) = await PhotoScanner.ScanAsync([folderA, folderB], fastMetadataOnly: true);
+            Assert.Equal(3, fastSummary.TotalFiles);
+            Assert.All(fastItems, it =>
+            {
+                Assert.Null(it.DHash);
+                Assert.Null(it.PHash);
+                Assert.True(string.IsNullOrEmpty(it.Sha256));
+                Assert.Equal("image", it.Kind);
+            });
         }
         finally
         {

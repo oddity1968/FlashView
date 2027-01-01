@@ -23,6 +23,8 @@
                     <Button x:Name="BtnScanViewerFolder" Classes="secondaryBtn" Content="📂 현재 뷰어 폴더" Padding="10,6" FontSize="12"
                             IsVisible="False" Click="BtnScanViewerFolder_Click"/>
                     <Button x:Name="BtnCancelScan" Classes="secondaryBtn" Content="중지" Padding="10,6" FontSize="12" IsVisible="False" Click="BtnCancelScan_Click"/>
+                    <ToggleButton x:Name="BtnFastScan" Classes="secondaryBtn" Content="⚡ 빠른 정리" Padding="10,6" FontSize="12"
+                                  ToolTip.Tip="켜면 중복 비교·AI 분석을 건너뛰고 EXIF 날짜·장소·형식만 1~2초 만에 읽어 폴더·이름 정리를 바로 실행합니다."/>
                     <Button x:Name="BtnRefFolder" Classes="secondaryBtn" Content="🔒 기준 폴더" Padding="10,6" FontSize="12"
                             ToolTip.Tip="마스터 보관 폴더를 지정하면 중복/유사 정리 시 해당 폴더 파일이 자동으로 보호됩니다."
                             Click="BtnRefFolder_Click"/>

@@ -3,7 +3,7 @@
 **Windows · macOS · Linux**를 지원하는 초고속 데스크톱 **이미지 뷰어 · 사진 편집기 · 스마트 사진 정리기**입니다.  
 무거운 라이브러리 강제 복사 없이 폴더를 바로 열어 빠르게 감상하고, 중복·흐린 사진 정리부터 인물·장면 AI 분류와 폴더 자동 정리까지 한 번에 해결할 수 있습니다.
 
-> **최신 버전 다운로드:** [GitHub Releases (v1.4.3)](https://github.com/oddity1968/FlashView/releases/latest)
+> **최신 버전 다운로드:** [GitHub Releases (v1.4.4)](https://github.com/oddity1968/FlashView/releases/latest)
 
 ---
 
@@ -24,7 +24,7 @@
 원본 파일을 건드리지 않고 먼저 분석한 뒤, 4개의 작업 탭에서 안전하게 정리할 수 있습니다. (`F1` 또는 상단 **`❓ 도움말`** 버튼으로 내장 사용 설명서 확인 가능)
 
 #### 📚 탐색 · 스마트 필터
-- **복수 폴더 동시 스캔**: 폴더 선택 창(`Ctrl` / `Shift` 클릭) 또는 탐색기 드래그 앤 드롭으로 **여러 폴더를 한 번에 불러와** 통합 정리할 수 있습니다. *(상위·하위 폴더 중복 선택 시 자동 중복 제외)*
+- **복수 폴더 동시 스캔 & `⚡ 빠른 정리` 모드**: 폴더 선택 창(`Ctrl` / `Shift` 클릭) 또는 탐색기 드래그 앤 드롭으로 **여러 폴더를 한 번에 불러와** 통합 정리할 수 있으며, 상단 **`⚡ 빠른 정리`** 토글을 켜면 중복 비교·AI 분석을 건너뛰고 EXIF 날짜·장소·형식만 **1~2초 만에 스캔**해 바로 폴더·이름을 정리할 수 있습니다. *(상위·하위 폴더 중복 선택 시 자동 중복 제외)*
 - **자동 스마트 분류**: 완전 중복, 유사 사진, 연사(Burst), 흐린/초점 불량 사진, 노출 불량, 스크린샷, 메신저(카카오톡 등) 저화질 수신본, 날짜 누락, 대용량 동영상, 손상 파일 자동 분류
 - **오프라인 장소 & 타임라인**: 인터넷 연결 없이 사진 속 GPS 좌표만으로 **서울·제주·도쿄·파리 등 국내외 주요 도시별** 모아보기 및 연·월별 타임라인 제공
 - **통합 검색**: 파일명, 지역명, 카메라 기종, 태그, 별점(`★4`), `인물`, `강아지`, `흐림` 등으로 즉시 검색
@@ -62,10 +62,10 @@
 
 | 운영체제 | 다운로드 파일 | 실행 방법 |
 | :--- | :--- | :--- |
-| **Windows (64-bit)** | `FlashView.exe` 또는 `FlashView-v1.4.3-win-x64.zip` | 다운로드 후 `FlashView.exe` 바로 실행 |
-| **macOS (Apple Silicon)** | `FlashView-v1.4.3-osx-arm64.zip` | 압축 해제 후 `FlashView` 실행 |
-| **macOS (Intel)** | `FlashView-v1.4.3-osx-x64.zip` | 압축 해제 후 `FlashView` 실행 |
-| **Linux (x64)** | `FlashView-v1.4.3-linux-x64.zip` | 압축 해제 후 `./FlashView` 실행 |
+| **Windows (64-bit)** | `FlashView.exe` 또는 `FlashView-v1.4.4-win-x64.zip` | 다운로드 후 `FlashView.exe` 바로 실행 |
+| **macOS (Apple Silicon)** | `FlashView-v1.4.4-osx-arm64.zip` | 압축 해제 후 `FlashView` 실행 |
+| **macOS (Intel)** | `FlashView-v1.4.4-osx-x64.zip` | 압축 해제 후 `FlashView` 실행 |
+| **Linux (x64)** | `FlashView-v1.4.4-linux-x64.zip` | 압축 해제 후 `./FlashView` 실행 |
 
 > **Windows 최초 실행 시 "Windows의 PC 보호" 창이 뜨는 경우:**  
 > 유료 코드 서명 인증서 없이 무료로 배포되는 신규 빌드에서 나타나는 정상 안내입니다.  
