@@ -145,6 +145,30 @@ public partial class OrganizerWindow : Window
             ? AppSettings.FormatGestureForDisplay(g)
             : "없음";
 
+        if (BtnCullPick is not null) BtnCullPick.Content = $"{G(ShortcutActions.OrgPick)} 채택";
+        if (BtnCullReject is not null) BtnCullReject.Content = $"{G(ShortcutActions.OrgReject)} 제외";
+        if (BtnCullUnflag is not null) BtnCullUnflag.Content = $"{G(ShortcutActions.OrgUnflag)} 보류";
+
+        if (BtnCullStar1 is not null) ToolTip.SetTip(BtnCullStar1, $"별점 1 ({G(ShortcutActions.OrgRate1)} · 해제: {G(ShortcutActions.OrgRate0)})");
+        if (BtnCullStar2 is not null) ToolTip.SetTip(BtnCullStar2, $"별점 2 ({G(ShortcutActions.OrgRate2)} · 해제: {G(ShortcutActions.OrgRate0)})");
+        if (BtnCullStar3 is not null) ToolTip.SetTip(BtnCullStar3, $"별점 3 ({G(ShortcutActions.OrgRate3)} · 해제: {G(ShortcutActions.OrgRate0)})");
+        if (BtnCullStar4 is not null) ToolTip.SetTip(BtnCullStar4, $"별점 4 ({G(ShortcutActions.OrgRate4)} · 해제: {G(ShortcutActions.OrgRate0)})");
+        if (BtnCullStar5 is not null) ToolTip.SetTip(BtnCullStar5, $"별점 5 ({G(ShortcutActions.OrgRate5)} · 해제: {G(ShortcutActions.OrgRate0)})");
+
+        if (BtnCullColorRed is not null) ToolTip.SetTip(BtnCullColorRed, $"빨강 라벨 ({G(ShortcutActions.OrgColorRed)})");
+        if (BtnCullColorYellow is not null) ToolTip.SetTip(BtnCullColorYellow, $"노랑 라벨 ({G(ShortcutActions.OrgColorYellow)})");
+        if (BtnCullColorGreen is not null) ToolTip.SetTip(BtnCullColorGreen, $"초록 라벨 ({G(ShortcutActions.OrgColorGreen)})");
+        if (BtnCullColorBlue is not null) ToolTip.SetTip(BtnCullColorBlue, $"파랑 라벨 ({G(ShortcutActions.OrgColorBlue)})");
+
+        if (BtnCullZoomToggle is not null)
+            ToolTip.SetTip(BtnCullZoomToggle, $"초점 확대 토글 ({G(ShortcutActions.OrgToggleZoom)} / Ctrl·Shift+휠 / 더블클릭)");
+
+        if (TxtCullTechHud is not null)
+        {
+            TxtCullTechHud.Text =
+                $"이동: {G(ShortcutActions.OrgPrevPhoto)}/{G(ShortcutActions.OrgNextPhoto)} · 마우스 휠 · {G(ShortcutActions.OrgPick)} 채택 · {G(ShortcutActions.OrgReject)} 제외 · {G(ShortcutActions.OrgUnflag)} 보류 · {G(ShortcutActions.OrgRate0)}~{G(ShortcutActions.OrgRate5)} 별점 · {G(ShortcutActions.OrgColorRed)}~{G(ShortcutActions.OrgColorBlue)} 라벨 · 확대: {G(ShortcutActions.OrgToggleZoom)} / Ctrl·Shift+휠 / 더블클릭";
+        }
+
         if (TxtManualShortcutFooter is not null)
         {
             TxtManualShortcutFooter.Text =
@@ -1400,14 +1424,57 @@ public partial class OrganizerWindow : Window
 
     private void BtnCullZoomToggle_Click(object? sender, RoutedEventArgs e) => ToggleCullZoom();
 
-    private void ToggleCullZoom()
+    private void ToggleCullZoom() => SetCullZoomAround(_cullZoom > 1.05 ? 1.0 : 2.4, null);
+
+    private void SetCullZoomAround(double newZoom, Point? viewportPoint)
     {
-        _cullZoom = _cullZoom > 1.05 ? 1.0 : 2.4;
-        _cullPanX = 0;
-        _cullPanY = 0;
+        double clamped = Math.Clamp(newZoom, 1.0, 6.0);
+        if (clamped <= 1.01)
+        {
+            _cullZoom = 1.0;
+            _cullPanX = 0;
+            _cullPanY = 0;
+        }
+        else
+        {
+            double oldZoom = _cullZoom;
+            _cullZoom = clamped;
+
+            if (viewportPoint is { } pt && CullViewport.Bounds.Width > 0 && CullViewport.Bounds.Height > 0)
+            {
+                double mx = pt.X - CullViewport.Bounds.Width * 0.5;
+                double my = pt.Y - CullViewport.Bounds.Height * 0.5;
+                double ratio = clamped / Math.Max(0.01, oldZoom);
+                _cullPanX = mx - (mx - _cullPanX) * ratio;
+                _cullPanY = my - (my - _cullPanY) * ratio;
+            }
+            else
+            {
+                _cullPanX = 0;
+                _cullPanY = 0;
+            }
+
+            ClampCullPan();
+        }
+
         ApplyCullTransform();
         if (_cullZoom > 1.05)
             UpgradeCullToFullResAsync();
+    }
+
+    private void ClampCullPan()
+    {
+        if (CullViewport.Bounds.Width <= 0 || CullViewport.Bounds.Height <= 0 || _cullZoom <= 1.01)
+        {
+            _cullPanX = 0;
+            _cullPanY = 0;
+            return;
+        }
+
+        double maxPanX = CullViewport.Bounds.Width * (_cullZoom - 1.0) * 0.5;
+        double maxPanY = CullViewport.Bounds.Height * (_cullZoom - 1.0) * 0.5;
+        _cullPanX = Math.Clamp(_cullPanX, -maxPanX, maxPanX);
+        _cullPanY = Math.Clamp(_cullPanY, -maxPanY, maxPanY);
     }
 
     private void ApplyCullTransform()
@@ -1430,11 +1497,7 @@ public partial class OrganizerWindow : Window
         }
 
         double factor = e.Delta.Y > 0 ? 1.25 : 0.8;
-        _cullZoom = Math.Clamp(_cullZoom * factor, 1.0, 6.0);
-        if (_cullZoom <= 1.01) { _cullPanX = 0; _cullPanY = 0; }
-        ApplyCullTransform();
-        if (_cullZoom > 1.05)
-            UpgradeCullToFullResAsync();
+        SetCullZoomAround(_cullZoom * factor, e.GetPosition(CullViewport));
         e.Handled = true;
     }
 
@@ -1444,12 +1507,17 @@ public partial class OrganizerWindow : Window
         if (props.IsXButton1Pressed) { _ = NavigateCullAsync(-1); e.Handled = true; return; }
         if (props.IsXButton2Pressed) { _ = NavigateCullAsync(+1); e.Handled = true; return; }
         if (!props.IsLeftButtonPressed) return;
-        if (e.ClickCount == 2) { ToggleCullZoom(); return; }
+        if (e.ClickCount == 2)
+        {
+            SetCullZoomAround(_cullZoom > 1.05 ? 1.0 : 2.4, e.GetPosition(CullViewport));
+            return;
+        }
         if (_cullZoom <= 1.01) return;
         _cullDragging = true;
         _cullDragStart = e.GetPosition(this);
         _cullDragPanStartX = _cullPanX;
         _cullDragPanStartY = _cullPanY;
+        e.Pointer.Capture(CullViewport);
     }
 
     private void CullViewport_PointerMoved(object? sender, PointerEventArgs e)
@@ -1458,10 +1526,18 @@ public partial class OrganizerWindow : Window
         var pos = e.GetPosition(this);
         _cullPanX = _cullDragPanStartX + (pos.X - _cullDragStart.X);
         _cullPanY = _cullDragPanStartY + (pos.Y - _cullDragStart.Y);
+        ClampCullPan();
         ApplyCullTransform();
     }
 
-    private void CullViewport_PointerReleased(object? sender, PointerReleasedEventArgs e) => _cullDragging = false;
+    private void CullViewport_PointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (_cullDragging)
+        {
+            _cullDragging = false;
+            e.Pointer.Capture(null);
+        }
+    }
 
     private async void BtnExportXmp_Click(object? sender, RoutedEventArgs e)
     {

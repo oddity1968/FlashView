@@ -456,7 +456,7 @@
                                         PointerMoved="CompareViewport_PointerMoved"
                                         PointerReleased="CompareViewport_PointerReleased"
                                         PointerWheelChanged="CompareViewport_PointerWheelChanged">
-                                    <Image x:Name="ImgHero" Stretch="Uniform" RenderTransformOrigin="0.5,0.5"/>
+                                    <Image x:Name="ImgHero" Stretch="Uniform" RenderTransformOrigin="50%,50%"/>
                                 </Border>
                                 <Border Grid.Row="2" Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="10,6">
                                     <TextBlock x:Name="TxtHeroSpecs" Text="—" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis"/>
@@ -478,7 +478,7 @@
                                         PointerMoved="CompareViewport_PointerMoved"
                                         PointerReleased="CompareViewport_PointerReleased"
                                         PointerWheelChanged="CompareViewport_PointerWheelChanged">
-                                    <Image x:Name="ImgCand" Stretch="Uniform" RenderTransformOrigin="0.5,0.5"/>
+                                    <Image x:Name="ImgCand" Stretch="Uniform" RenderTransformOrigin="50%,50%"/>
                                 </Border>
                                 <Border Grid.Row="2" Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="10,6">
                                     <TextBlock x:Name="TxtCandSpecs" Text="—" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis"/>
@@ -549,27 +549,27 @@
                         </StackPanel>
 
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                            <Button Classes="secondaryBtn" Content="P 채택" Padding="8,5" FontSize="11.5" Background="#166534" Foreground="White" Click="BtnCullPick_Click"/>
-                            <Button Classes="secondaryBtn" Content="X 제외" Padding="8,5" FontSize="11.5" Background="#991B1B" Foreground="White" Click="BtnCullReject_Click"/>
-                            <Button Classes="secondaryBtn" Content="U 보류" Padding="8,5" FontSize="11.5" Click="BtnCullUnflag_Click"/>
+                            <Button x:Name="BtnCullPick" Classes="secondaryBtn" Content="P 채택" Padding="8,5" FontSize="11.5" Background="#166534" Foreground="White" Click="BtnCullPick_Click"/>
+                            <Button x:Name="BtnCullReject" Classes="secondaryBtn" Content="X 제외" Padding="8,5" FontSize="11.5" Background="#991B1B" Foreground="White" Click="BtnCullReject_Click"/>
+                            <Button x:Name="BtnCullUnflag" Classes="secondaryBtn" Content="U 보류" Padding="8,5" FontSize="11.5" Click="BtnCullUnflag_Click"/>
                             <Border Width="1" Background="{DynamicResource BorderSubtle}" Margin="3,2"/>
-                            <Button Classes="iconBtn" Content="★1" Padding="5,4" Tag="1" Click="BtnCullStar_Click"/>
-                            <Button Classes="iconBtn" Content="★2" Padding="5,4" Tag="2" Click="BtnCullStar_Click"/>
-                            <Button Classes="iconBtn" Content="★3" Padding="5,4" Tag="3" Click="BtnCullStar_Click"/>
-                            <Button Classes="iconBtn" Content="★4" Padding="5,4" Tag="4" Click="BtnCullStar_Click"/>
-                            <Button Classes="iconBtn" Content="★5" Padding="5,4" Tag="5" Click="BtnCullStar_Click"/>
+                            <Button x:Name="BtnCullStar1" Classes="iconBtn" Content="★1" Padding="5,4" Tag="1" Click="BtnCullStar_Click"/>
+                            <Button x:Name="BtnCullStar2" Classes="iconBtn" Content="★2" Padding="5,4" Tag="2" Click="BtnCullStar_Click"/>
+                            <Button x:Name="BtnCullStar3" Classes="iconBtn" Content="★3" Padding="5,4" Tag="3" Click="BtnCullStar_Click"/>
+                            <Button x:Name="BtnCullStar4" Classes="iconBtn" Content="★4" Padding="5,4" Tag="4" Click="BtnCullStar_Click"/>
+                            <Button x:Name="BtnCullStar5" Classes="iconBtn" Content="★5" Padding="5,4" Tag="5" Click="BtnCullStar_Click"/>
                             <Border Width="1" Background="{DynamicResource BorderSubtle}" Margin="3,2"/>
                             <!-- Color Label Swatches -->
-                            <Button Classes="iconBtn" Padding="4" Tag="Red" ToolTip.Tip="빨강 라벨 (6)" Click="BtnCullColor_Click">
+                            <Button x:Name="BtnCullColorRed" Classes="iconBtn" Padding="4" Tag="Red" ToolTip.Tip="빨강 라벨 (6)" Click="BtnCullColor_Click">
                                 <Border Width="12" Height="12" CornerRadius="6" Background="#EF4444"/>
                             </Button>
-                            <Button Classes="iconBtn" Padding="4" Tag="Yellow" ToolTip.Tip="노랑 라벨 (7)" Click="BtnCullColor_Click">
+                            <Button x:Name="BtnCullColorYellow" Classes="iconBtn" Padding="4" Tag="Yellow" ToolTip.Tip="노랑 라벨 (7)" Click="BtnCullColor_Click">
                                 <Border Width="12" Height="12" CornerRadius="6" Background="#F59E0B"/>
                             </Button>
-                            <Button Classes="iconBtn" Padding="4" Tag="Green" ToolTip.Tip="초록 라벨 (8)" Click="BtnCullColor_Click">
+                            <Button x:Name="BtnCullColorGreen" Classes="iconBtn" Padding="4" Tag="Green" ToolTip.Tip="초록 라벨 (8)" Click="BtnCullColor_Click">
                                 <Border Width="12" Height="12" CornerRadius="6" Background="#22C55E"/>
                             </Button>
-                            <Button Classes="iconBtn" Padding="4" Tag="Blue" ToolTip.Tip="파랑 라벨 (9)" Click="BtnCullColor_Click">
+                            <Button x:Name="BtnCullColorBlue" Classes="iconBtn" Padding="4" Tag="Blue" ToolTip.Tip="파랑 라벨 (9)" Click="BtnCullColor_Click">
                                 <Border Width="12" Height="12" CornerRadius="6" Background="#3B82F6"/>
                             </Button>
                             <Button Classes="iconBtn" Padding="4" Tag="Purple" ToolTip.Tip="보라 라벨" Click="BtnCullColor_Click">
@@ -577,7 +577,7 @@
                             </Button>
                             <Border Width="1" Background="{DynamicResource BorderSubtle}" Margin="3,2"/>
                             <TextBox x:Name="TxtCullQuickTag" Width="108" Watermark="+ 태그 Enter" FontSize="11.5" KeyDown="TxtCullQuickTag_KeyDown"/>
-                            <Button Classes="secondaryBtn" Content="100%" Padding="8,5" FontSize="11.5" ToolTip.Tip="초점 확대 토글 (Space / Ctrl·Shift+휠 / 더블클릭)" Click="BtnCullZoomToggle_Click"/>
+                            <Button x:Name="BtnCullZoomToggle" Classes="secondaryBtn" Content="100%" Padding="8,5" FontSize="11.5" ToolTip.Tip="초점 확대 토글 (Space / Ctrl·Shift+휠 / 더블클릭)" Click="BtnCullZoomToggle_Click"/>
                             <Button Classes="secondaryBtn" Content="💾 XMP" Padding="8,5" FontSize="11.5"
                                     ToolTip.Tip="별점·채택·라벨·태그를 Lightroom/Bridge 호환 .xmp 사이드카 파일로 저장"
                                     Click="BtnExportXmp_Click"/>
@@ -594,7 +594,7 @@
                             PointerMoved="CullViewport_PointerMoved"
                             PointerReleased="CullViewport_PointerReleased"
                             PointerWheelChanged="CullViewport_PointerWheelChanged">
-                        <Image x:Name="ImgCullPreview" Stretch="Uniform" RenderTransformOrigin="0.5,0.5"
+                        <Image x:Name="ImgCullPreview" Stretch="Uniform" RenderTransformOrigin="50%,50%"
                                RenderOptions.BitmapInterpolationMode="HighQuality"/>
                     </Border>
 
