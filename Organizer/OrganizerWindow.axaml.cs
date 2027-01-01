@@ -1416,7 +1416,8 @@ public partial class OrganizerWindow : Window
             Mode = RadOrgMove.IsChecked == true ? OrganizeMode.Move : OrganizeMode.Copy,
             FolderTemplate = (TxtFolderTemplate.Text ?? "").Trim(),
             FilenameTemplate = (TxtFilenameTemplate.Text ?? "").Trim(),
-            IncludeCompanions = ChkIncludeCompanions.IsChecked == true
+            IncludeCompanions = ChkIncludeCompanions.IsChecked == true,
+            KeepLivePhotoWithPhotoOnFormatSplit = ChkKeepLivePhotoTogether.IsChecked == true
         };
 
         _currentDryRun = BatchOrganizeEngine.BuildDryRunPlan(scopeItems, opts);

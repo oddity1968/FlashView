@@ -15,6 +15,7 @@ public sealed class OrganizePlanOptions
     public string FolderTemplate { get; init; } = "{YYYY}/{YYYY-MM}";
     public string FilenameTemplate { get; init; } = "{Original}";
     public bool IncludeCompanions { get; init; } = true;
+    public bool KeepLivePhotoWithPhotoOnFormatSplit { get; init; } = true;
     public double EventGapHours { get; init; } = 4.0;
 }
 
@@ -93,8 +94,33 @@ public static class BatchOrganizeEngine
             ? ""
             : Path.GetFullPath(options.DestinationRoot);
 
+        bool splitByFormat = options.FolderTemplate.Contains("{Type}", StringComparison.OrdinalIgnoreCase) ||
+                             options.FolderTemplate.Contains("{Ext}", StringComparison.OrdinalIgnoreCase);
+
+        // Identify iPhone Live Photo .mov items paired with an image in the same batch
+        var livePhotoMovsCarriedByImage = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (options.IncludeCompanions && (!splitByFormat || options.KeepLivePhotoWithPhotoOnFormatSplit))
+        {
+            var imageStems = new HashSet<string>(
+                ordered.Where(i => i.IsImage)
+                       .Select(i => Path.Combine(i.DirectoryPath, Path.GetFileNameWithoutExtension(i.Name))),
+                StringComparer.OrdinalIgnoreCase);
+
+            foreach (var it in ordered)
+            {
+                if (it.IsVideo && it.Extension == "mov" && it.Size <= 15L * 1024 * 1024)
+                {
+                    string stemKey = Path.Combine(it.DirectoryPath, Path.GetFileNameWithoutExtension(it.Name));
+                    if (imageStems.Contains(stemKey))
+                        livePhotoMovsCarriedByImage.Add(it.Path);
+                }
+            }
+        }
+
         foreach (var item in ordered)
         {
+            if (livePhotoMovsCarriedByImage.Contains(item.Path))
+                continue;
             string eventLabel = eventNames[item];
             string targetDir;
             if (string.IsNullOrWhiteSpace(options.FolderTemplate))
@@ -138,10 +164,7 @@ public static class BatchOrganizeEngine
             reservedTargets.Add(candidateTarget);
 
             // Companion files (e.g., .xmp, Live Photo .mov, paired RAW/JPG)
-            // When splitting folders by {Type} or {Ext}, keep only .xmp sidecars paired so RAW/JPG/MOV land in their own format folders
-            bool splitByFormat = options.FolderTemplate.Contains("{Type}", StringComparison.OrdinalIgnoreCase) ||
-                                 options.FolderTemplate.Contains("{Ext}", StringComparison.OrdinalIgnoreCase);
-
+            // When splitting folders by {Type} or {Ext}, .xmp always follows primary, and Live Photo .mov follows if KeepLivePhotoWithPhotoOnFormatSplit is true
             var compMappings = new List<(string Source, string Target)>();
             if (options.IncludeCompanions && item.CompanionPaths.Count > 0)
             {
@@ -150,11 +173,14 @@ public static class BatchOrganizeEngine
                 {
                     if (!File.Exists(compSrc)) continue;
                     string compExt = Path.GetExtension(compSrc);
-                    if (splitByFormat && !compExt.Equals(".xmp", StringComparison.OrdinalIgnoreCase))
+                    bool isXmp = compExt.Equals(".xmp", StringComparison.OrdinalIgnoreCase);
+                    bool isCarriedLiveMov = livePhotoMovsCarriedByImage.Contains(compSrc);
+
+                    if (splitByFormat && !isXmp && !isCarriedLiveMov)
                         continue;
 
-                    // Skip if companion is also in the primary ordered item list (it will be processed on its own)
-                    if (ordered.Any(o => string.Equals(o.Path, compSrc, StringComparison.OrdinalIgnoreCase)))
+                    // Skip if companion is also in the primary ordered item list (unless it's a Live Photo .mov delegated to this image)
+                    if (!isCarriedLiveMov && ordered.Any(o => string.Equals(o.Path, compSrc, StringComparison.OrdinalIgnoreCase)))
                         continue;
 
                     string compTarget = Path.Combine(targetDir, targetStem + compExt);

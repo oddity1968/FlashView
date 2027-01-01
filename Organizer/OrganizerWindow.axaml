@@ -627,6 +627,9 @@
                                     <RadioButton x:Name="RadOrgMove" GroupName="OrgCopyMove" Content="이동 (원본 재구성)"/>
                                 </StackPanel>
                                 <CheckBox x:Name="ChkIncludeCompanions" Content="쌍 파일 함께 처리 (RAW+JPG · Live Photo · XMP)" IsChecked="True" FontSize="12"/>
+                                <CheckBox x:Name="ChkKeepLivePhotoTogether" Margin="20,0,0,0"
+                                          Content="형식별 분리 시 라이브 포토(.mov)는 사진과 함께 유지"
+                                          IsChecked="True" IsEnabled="{Binding #ChkIncludeCompanions.IsChecked}" FontSize="11.5"/>
                             </StackPanel>
                         </Border>
 

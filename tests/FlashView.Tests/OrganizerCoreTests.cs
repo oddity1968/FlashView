@@ -353,6 +353,51 @@ public sealed class OrganizerCoreTests
             Assert.Equal(Path.Combine(destRoot, "2026", "JPG", "ODD04396.JPG"), planExt.First(p => p.SourcePath == jpgPath).TargetPath);
             Assert.Equal(Path.Combine(destRoot, "2026", "MP4", "C0001.MP4"), planExt.First(p => p.SourcePath == movPath).TargetPath);
 
+            // 2b. Live Photo (.heic + <=15MB .mov) format-split modes
+            string heicPath = Path.Combine(workDir, "IMG_1001.HEIC");
+            string liveMovPath = Path.Combine(workDir, "IMG_1001.MOV");
+            File.WriteAllBytes(heicPath, [1, 2, 3]);
+            File.WriteAllBytes(liveMovPath, [1, 2, 3]);
+
+            var heicItem = new OrganizerItem
+            {
+                Path = heicPath, Name = "IMG_1001.HEIC", Size = 3, TakenAt = dt, DateSource = "exif", Kind = "image",
+                CompanionPaths = [liveMovPath]
+            };
+            var liveMovItem = new OrganizerItem
+            {
+                Path = liveMovPath, Name = "IMG_1001.MOV", Size = 3, TakenAt = dt, DateSource = "exif", Kind = "video"
+            };
+
+            // Mode A: KeepLivePhotoWithPhotoOnFormatSplit = true -> .MOV travels with .HEIC into 사진 folder
+            var planLiveTogether = BatchOrganizeEngine.BuildDryRunPlan([heicItem, liveMovItem], new OrganizePlanOptions
+            {
+                DestinationRoot = destRoot,
+                Mode = OrganizeMode.Copy,
+                FolderTemplate = "{YYYY}/{Type}",
+                FilenameTemplate = "{Original}",
+                IncludeCompanions = true,
+                KeepLivePhotoWithPhotoOnFormatSplit = true
+            });
+            Assert.Single(planLiveTogether);
+            Assert.Equal(Path.Combine(destRoot, "2026", "사진", "IMG_1001.HEIC"), planLiveTogether[0].TargetPath);
+            Assert.Single(planLiveTogether[0].CompanionMappings);
+            Assert.Equal(Path.Combine(destRoot, "2026", "사진", "IMG_1001.MOV"), planLiveTogether[0].CompanionMappings[0].Target);
+
+            // Mode B: KeepLivePhotoWithPhotoOnFormatSplit = false -> .MOV splits into 동영상 folder
+            var planLiveSeparate = BatchOrganizeEngine.BuildDryRunPlan([heicItem, liveMovItem], new OrganizePlanOptions
+            {
+                DestinationRoot = destRoot,
+                Mode = OrganizeMode.Copy,
+                FolderTemplate = "{YYYY}/{Type}",
+                FilenameTemplate = "{Original}",
+                IncludeCompanions = true,
+                KeepLivePhotoWithPhotoOnFormatSplit = false
+            });
+            Assert.Equal(2, planLiveSeparate.Count);
+            Assert.Equal(Path.Combine(destRoot, "2026", "사진", "IMG_1001.HEIC"), planLiveSeparate.First(p => p.SourcePath == heicPath).TargetPath);
+            Assert.Equal(Path.Combine(destRoot, "2026", "동영상", "IMG_1001.MOV"), planLiveSeparate.First(p => p.SourcePath == liveMovPath).TargetPath);
+
             // 3. Synthetic RAW (.ARW) embedded JPEG preview extraction (>48KB JPEG inside TIFF-like wrapper)
             string fakeArw = Path.Combine(workDir, "sample.ARW");
             byte[] expectedJpgBytes;
