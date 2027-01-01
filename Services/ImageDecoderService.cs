@@ -29,7 +29,7 @@ public static class ImageDecoderService
     public static DecodedImage DecodeFull(string filePath, CancellationToken ct = default)
     {
         var sw = Stopwatch.StartNew();
-        string ext = Path.GetExtension(filePath);
+        string ext = Path.GetExtension(filePath).ToLowerInvariant();
 
         ct.ThrowIfCancellationRequested();
 
@@ -71,13 +71,168 @@ public static class ImageDecoderService
     private static bool HasNonDefaultOrientation(string filePath)
         => GetExifOrientation(filePath) is >= 2 and <= 8;
 
-    private static int GetExifOrientation(string filePath)
+    private const int ExifHeaderReadBytes = 128 * 1024;
+
+    public static byte[]? ReadHeaderBuffer(string filePath, int maxBytes, out int bytesRead)
     {
+        bytesRead = 0;
         try
         {
-            var dirs = ImageMetadataReader.ReadMetadata(filePath);
+            using var fs = new FileStream(
+                filePath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete,
+                bufferSize: 32768,
+                FileOptions.SequentialScan);
+
+            int len = (int)Math.Min(fs.Length, maxBytes);
+            if (len <= 0) return null;
+
+            byte[] buf = ArrayPool<byte>.Shared.Rent(len);
+            int total = 0;
+            while (total < len)
+            {
+                int r = fs.Read(buf, total, len - total);
+                if (r <= 0) break;
+                total += r;
+            }
+            bytesRead = total;
+            return buf;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static int GetJpegExifOrientationFast(ReadOnlySpan<byte> span)
+    {
+        // Walk JPEG markers directly from SOI (FF D8) to find APP1 ("Exif\0\0") without reading past SOS/EOF
+        if (span.Length < 12 || span[0] != 0xFF || span[1] != 0xD8)
+            return 0;
+
+        int pos = 2;
+        while (pos + 4 <= span.Length)
+        {
+            if (span[pos] != 0xFF) break;
+            while (pos < span.Length && span[pos] == 0xFF) pos++;
+            if (pos >= span.Length) break;
+
+            byte marker = span[pos++];
+            if (marker == 0xD9 || marker == 0xDA) break; // EOI or SOS
+            if (marker == 0x00 || marker == 0xD8 || (marker >= 0xD0 && marker <= 0xD7)) continue;
+
+            if (pos + 2 > span.Length) break;
+            int segLen = (span[pos] << 8) | span[pos + 1];
+            if (segLen < 2) break;
+
+            int payloadStart = pos + 2;
+            int payloadLen = segLen - 2;
+            if (payloadStart + payloadLen > span.Length) break;
+
+            // APP1 with "Exif\0\0"
+            if (marker == 0xE1 && payloadLen >= 14 &&
+                span[payloadStart] == (byte)'E' &&
+                span[payloadStart + 1] == (byte)'x' &&
+                span[payloadStart + 2] == (byte)'i' &&
+                span[payloadStart + 3] == (byte)'f' &&
+                span[payloadStart + 4] == 0 &&
+                span[payloadStart + 5] == 0)
+            {
+                int orient = ReadTiffOrientation(span.Slice(payloadStart + 6, payloadLen - 6));
+                if (orient is >= 1 and <= 8)
+                    return orient;
+            }
+
+            pos += segLen;
+        }
+        return 0;
+    }
+
+    private static int ReadTiffOrientation(ReadOnlySpan<byte> tiff)
+    {
+        if (tiff.Length < 8) return 0;
+        bool littleEndian;
+        if (tiff[0] == (byte)'I' && tiff[1] == (byte)'I') littleEndian = true;
+        else if (tiff[0] == (byte)'M' && tiff[1] == (byte)'M') littleEndian = false;
+        else return 0;
+
+        static ushort ReadU16(ReadOnlySpan<byte> s, int off, bool le) => le
+            ? (ushort)(s[off] | (s[off + 1] << 8))
+            : (ushort)((s[off] << 8) | s[off + 1]);
+
+        static uint ReadU32(ReadOnlySpan<byte> s, int off, bool le) => le
+            ? (uint)(s[off] | (s[off + 1] << 8) | (s[off + 2] << 16) | (s[off + 3] << 24))
+            : (uint)((s[off] << 24) | (s[off + 1] << 16) | (s[off + 2] << 8) | s[off + 3]);
+
+        if (ReadU16(tiff, 2, littleEndian) != 42) return 0;
+        uint ifdOffset = ReadU32(tiff, 4, littleEndian);
+        if (ifdOffset > int.MaxValue - 2 || (int)ifdOffset + 2 > tiff.Length) return 0;
+
+        int off = (int)ifdOffset;
+        int count = ReadU16(tiff, off, littleEndian);
+        off += 2;
+        for (int i = 0; i < count && off + 12 <= tiff.Length; i++, off += 12)
+        {
+            if (ReadU16(tiff, off, littleEndian) == 0x0112) // Orientation tag
+            {
+                int val = ReadU16(tiff, off + 8, littleEndian);
+                if (val is >= 1 and <= 8)
+                    return val;
+            }
+        }
+        return 0;
+    }
+
+    private static int GetXmpOrientationFast(ReadOnlySpan<byte> span)
+    {
+        // Search for tiff:Orientation="6" or <tiff:Orientation>6</tiff:Orientation> inside XMP APP1
+        ReadOnlySpan<byte> key = "tiff:Orientation"u8;
+        int idx = span.IndexOf(key);
+        if (idx < 0) return 0;
+
+        int start = idx + key.Length;
+        int end = Math.Min(span.Length, start + 16);
+        for (int i = start; i < end; i++)
+        {
+            byte b = span[i];
+            if (b is >= (byte)'1' and <= (byte)'8')
+                return b - (byte)'0';
+        }
+        return 0;
+    }
+
+    private static int FromMagickOrientation(OrientationType o) => o switch
+    {
+        OrientationType.TopLeft => 1,
+        OrientationType.TopRight => 2,
+        OrientationType.BottomRight => 3,
+        OrientationType.BottomLeft => 4,
+        OrientationType.LeftTop => 5,
+        OrientationType.RightTop => 6,
+        OrientationType.RightBottom => 7,
+        OrientationType.LeftBottom => 8,
+        _ => 1
+    };
+
+    private static int GetExifOrientationFromBuffer(byte[] buffer, int length)
+    {
+        var span = buffer.AsSpan(0, length);
+        int fastOrient = GetJpegExifOrientationFast(span);
+        if (fastOrient is >= 2 and <= 8)
+            return fastOrient;
+
+        int xmpOrient = GetXmpOrientationFast(span);
+        if (xmpOrient is >= 2 and <= 8)
+            return xmpOrient;
+
+        try
+        {
+            using var ms = new MemoryStream(buffer, 0, length, writable: false);
+            var dirs = ImageMetadataReader.ReadMetadata(ms);
             var ifd0 = dirs.OfType<ExifIfd0Directory>().FirstOrDefault();
-            if (ifd0 is not null && ifd0.TryGetInt32(ExifDirectoryBase.TagOrientation, out int orient))
+            if (ifd0 is not null && ifd0.TryGetInt32(ExifDirectoryBase.TagOrientation, out int orient) && orient is >= 2 and <= 8)
                 return orient;
         }
         catch
@@ -85,6 +240,99 @@ public static class ImageDecoderService
             // Ignore malformed EXIF
         }
         return 1;
+    }
+
+    private static int GetExifOrientation(string filePath)
+    {
+        byte[]? buf = ReadHeaderBuffer(filePath, ExifHeaderReadBytes, out int read);
+        if (buf is not null)
+        {
+            try
+            {
+                if (read > 0)
+                {
+                    var span = buf.AsSpan(0, read);
+                    int fastOrient = GetJpegExifOrientationFast(span);
+                    if (fastOrient is >= 2 and <= 8)
+                        return fastOrient;
+
+                    int xmpOrient = GetXmpOrientationFast(span);
+                    if (xmpOrient is >= 2 and <= 8)
+                        return xmpOrient;
+
+                    // If JPEG APP1 Exif explicitly declared Orientation=1 and XMP has no rotation,
+                    // avoid re-reading the multi-MB file on every normal landscape photo!
+                    if (fastOrient == 1)
+                        return 1;
+
+                    int orient = GetExifOrientationFromBuffer(buf, read);
+                    if (orient is >= 2 and <= 8)
+                        return orient;
+                }
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buf);
+            }
+        }
+
+        try
+        {
+            var dirs = ImageMetadataReader.ReadMetadata(filePath);
+            var ifd0 = dirs.OfType<ExifIfd0Directory>().FirstOrDefault();
+            if (ifd0 is not null && ifd0.TryGetInt32(ExifDirectoryBase.TagOrientation, out int orient) && orient is >= 2 and <= 8)
+                return orient;
+        }
+        catch
+        {
+            // Ignore malformed EXIF
+        }
+
+        // Final lightweight header-only Ping via Magick.NET (covers XMP/IPTC/non-standard EXIF without decoding pixels)
+        try
+        {
+            using var ping = new MagickImage();
+            ping.Ping(filePath);
+            int magickOrient = FromMagickOrientation(ping.Orientation);
+            if (magickOrient is >= 2 and <= 8)
+                return magickOrient;
+        }
+        catch
+        {
+            // Ignore
+        }
+        return 1;
+    }
+
+    private static byte[]? ExtractExifThumbnailFromHeader(ReadOnlySpan<byte> span)
+    {
+        // Search for an embedded JPEG thumbnail (IFD1) inside the EXIF header starting after SOI (offset 2)
+        int limit = span.Length;
+        int i = 2;
+        while (i + 3 < limit)
+        {
+            int rel = span.Slice(i).IndexOf((byte)0xFF);
+            if (rel < 0) break;
+            i += rel;
+            if (i + 3 >= limit) break;
+
+            if (span[i + 1] == 0xD8 && span[i + 2] == 0xFF &&
+                (span[i + 3] is 0xE0 or 0xE1 or 0xDB or 0xC0 or 0xC4))
+            {
+                int jpegLen = MeasureJpegLength(span, i);
+                if (jpegLen >= 2 * 1024 && jpegLen <= 120 * 1024)
+                {
+                    return span.Slice(i, jpegLen).ToArray();
+                }
+                if (jpegLen > 0)
+                {
+                    i += jpegLen;
+                    continue;
+                }
+            }
+            i++;
+        }
+        return null;
     }
 
     private static int GetExifOrientation(byte[] bytes)
@@ -360,13 +608,76 @@ public static class ImageDecoderService
     public static Bitmap? DecodeThumbnail(string filePath, int targetWidth = 200, CancellationToken ct = default)
     {
         if (ct.IsCancellationRequested) return null;
-        string ext = Path.GetExtension(filePath);
+        string ext = Path.GetExtension(filePath).ToLowerInvariant();
 
-        if (SkiaFastExtensions.Contains(ext) || ext is ".webp" or ".gif")
+        // Super-fast JPEG filmstrip path: read 128KB header ONCE for both EXIF orientation & embedded IFD1 thumbnail
+        if (ext is ".jpg" or ".jpeg" or ".jfif")
+        {
+            int orient = 1;
+            byte[]? header = ReadHeaderBuffer(filePath, ExifHeaderReadBytes, out int read);
+            if (header is not null)
+            {
+                try
+                {
+                    if (read > 0)
+                    {
+                        orient = GetExifOrientationFromBuffer(header, read);
+                        if (targetWidth <= 180)
+                        {
+                            byte[]? exifThumb = ExtractExifThumbnailFromHeader(header.AsSpan(0, read));
+                            if (exifThumb is not null)
+                            {
+                                try
+                                {
+                                    using var ms = new MemoryStream(exifThumb, writable: false);
+                                    var tBmp = Bitmap.DecodeToWidth(ms, targetWidth, BitmapInterpolationMode.LowQuality);
+                                    bool mainSwaps = orient is >= 5 and <= 8;
+                                    bool thumbAlreadyPortrait = tBmp.PixelSize.Height > tBmp.PixelSize.Width;
+                                    if (orient is >= 2 and <= 8 && !(mainSwaps && thumbAlreadyPortrait))
+                                    {
+                                        var oriented = OrientBitmap(tBmp, orient);
+                                        tBmp.Dispose();
+                                        return oriented;
+                                    }
+                                    return tBmp;
+                                }
+                                catch
+                                {
+                                    // Fallback to full JPEG decode below
+                                }
+                            }
+                        }
+                    }
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(header);
+                }
+            }
+
+            if (ct.IsCancellationRequested) return null;
+            try
+            {
+                using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 32768, FileOptions.SequentialScan);
+                var bmp = Bitmap.DecodeToWidth(fs, targetWidth, BitmapInterpolationMode.LowQuality);
+                if (orient is >= 2 and <= 8)
+                {
+                    var oriented = OrientBitmap(bmp, orient);
+                    bmp.Dispose();
+                    return oriented;
+                }
+                return bmp;
+            }
+            catch
+            {
+                // Fallback to Magick
+            }
+        }
+        else if (SkiaFastExtensions.Contains(ext) || ext is ".webp" or ".gif")
         {
             try
             {
-                int orient = ext is ".jpg" or ".jpeg" or ".jfif" or ".webp" ? GetExifOrientation(filePath) : 1;
+                int orient = ext is ".webp" ? GetExifOrientation(filePath) : 1;
                 using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 32768, FileOptions.SequentialScan);
                 var bmp = Bitmap.DecodeToWidth(fs, targetWidth, BitmapInterpolationMode.LowQuality);
                 if (orient is >= 2 and <= 8)

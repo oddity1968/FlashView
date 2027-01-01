@@ -53,6 +53,25 @@ public static class ShortcutActions
     public const string ResizeImage = "ResizeImage";
     public const string OpenSettings = "OpenSettings";
 
+    // Organizer (Smart Photo Organizer) shortcuts
+    public const string OrgNextPhoto = "OrgNextPhoto";
+    public const string OrgPrevPhoto = "OrgPrevPhoto";
+    public const string OrgPick = "OrgPick";
+    public const string OrgReject = "OrgReject";
+    public const string OrgUnflag = "OrgUnflag";
+    public const string OrgToggleZoom = "OrgToggleZoom";
+    public const string OrgRate0 = "OrgRate0";
+    public const string OrgRate1 = "OrgRate1";
+    public const string OrgRate2 = "OrgRate2";
+    public const string OrgRate3 = "OrgRate3";
+    public const string OrgRate4 = "OrgRate4";
+    public const string OrgRate5 = "OrgRate5";
+    public const string OrgColorRed = "OrgColorRed";
+    public const string OrgColorYellow = "OrgColorYellow";
+    public const string OrgColorGreen = "OrgColorGreen";
+    public const string OrgColorBlue = "OrgColorBlue";
+    public const string OrgHelp = "OrgHelp";
+
     public static readonly (string Id, string Label, string DefaultGesture)[] Definitions =
     [
         (NextImage, "다음 사진", "Right"),
@@ -85,6 +104,27 @@ public static class ShortcutActions
         (ResizeImage, "리사이즈 바로 열기", "Ctrl+R"),
         (OpenSettings, "설정 열기", "Ctrl+OemComma"),
     ];
+
+    public static readonly (string Id, string Label, string DefaultGesture)[] OrganizerDefinitions =
+    [
+        (OrgNextPhoto, "다음 사진 (선별)", "Right"),
+        (OrgPrevPhoto, "이전 사진 (선별)", "Left"),
+        (OrgPick, "채택 (Pick)", "P"),
+        (OrgReject, "제외 (Reject)", "X"),
+        (OrgUnflag, "보류 (Unflag)", "U"),
+        (OrgToggleZoom, "100% / 맞춤 확대 전환 (선별)", "Space"),
+        (OrgRate0, "별점 해제 (0)", "D0"),
+        (OrgRate1, "별점 ★1", "D1"),
+        (OrgRate2, "별점 ★2", "D2"),
+        (OrgRate3, "별점 ★3", "D3"),
+        (OrgRate4, "별점 ★4", "D4"),
+        (OrgRate5, "별점 ★5", "D5"),
+        (OrgColorRed, "컬러 라벨: 빨강", "D6"),
+        (OrgColorYellow, "컬러 라벨: 노랑", "D7"),
+        (OrgColorGreen, "컬러 라벨: 초록", "D8"),
+        (OrgColorBlue, "컬러 라벨: 파랑", "D9"),
+        (OrgHelp, "사용 설명서 / 도움말 열기", "F1"),
+    ];
 }
 
 public sealed class AppSettings
@@ -112,6 +152,8 @@ public sealed class AppSettings
         var dict = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (id, _, gesture) in ShortcutActions.Definitions)
             dict[id] = gesture;
+        foreach (var (id, _, gesture) in ShortcutActions.OrganizerDefinitions)
+            dict[id] = gesture;
         return dict;
     }
 
@@ -119,6 +161,11 @@ public sealed class AppSettings
     {
         Shortcuts ??= [];
         foreach (var (id, _, gesture) in ShortcutActions.Definitions)
+        {
+            if (!Shortcuts.ContainsKey(id))
+                Shortcuts[id] = gesture;
+        }
+        foreach (var (id, _, gesture) in ShortcutActions.OrganizerDefinitions)
         {
             if (!Shortcuts.ContainsKey(id))
                 Shortcuts[id] = gesture;
@@ -198,6 +245,14 @@ public sealed class AppSettings
         if (saved == "OemMinus" && key == Key.Subtract && modifiers == KeyModifiers.None) return true;
         if (saved == "D0" && key == Key.NumPad0 && modifiers == KeyModifiers.None) return true;
         if (saved == "D1" && key == Key.NumPad1 && modifiers == KeyModifiers.None) return true;
+        if (saved == "D2" && key == Key.NumPad2 && modifiers == KeyModifiers.None) return true;
+        if (saved == "D3" && key == Key.NumPad3 && modifiers == KeyModifiers.None) return true;
+        if (saved == "D4" && key == Key.NumPad4 && modifiers == KeyModifiers.None) return true;
+        if (saved == "D5" && key == Key.NumPad5 && modifiers == KeyModifiers.None) return true;
+        if (saved == "D6" && key == Key.NumPad6 && modifiers == KeyModifiers.None) return true;
+        if (saved == "D7" && key == Key.NumPad7 && modifiers == KeyModifiers.None) return true;
+        if (saved == "D8" && key == Key.NumPad8 && modifiers == KeyModifiers.None) return true;
+        if (saved == "D9" && key == Key.NumPad9 && modifiers == KeyModifiers.None) return true;
         return false;
     }
 }

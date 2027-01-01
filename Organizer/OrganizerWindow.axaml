@@ -987,7 +987,7 @@
                                 <StackPanel Spacing="6">
                                     <TextBlock Text="🚀 추천 정리 순서 (4단계 워크플로우)" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"/>
                                     <TextBlock FontSize="12.5" TextWrapping="Wrap" LineHeight="21"
-                                               Text="1단계 [📁 폴더 스캔] : 정리할 폴더를 선택하거나 창에 끌어다 놓습니다. (원본은 절대 수정되지 않으며, 재스캔 시 SQLite 캐시로 즉시 로드됩니다.)&#10;2단계 [👯 중복 · 유사 비교] : 완전 중복·유사·연사 그룹을 나란히 100%/200% 확대 비교한 뒤 불필요한 후보만 휴지통으로 비웁니다.&#10;3단계 [⚡ 고속 선별] : 키보드 P(채택) / X(제외) / 별점(1~5)으로 베스트 컷을 골라내고, 제외(X)된 사진만 모아 휴지통으로 보냅니다.&#10;4단계 [📦 폴더 · 이름 정리] : Dry-Run 미리보기로 경로를 확인한 뒤 실제 폴더 정리·이름 변경을 실행합니다. (실수해도 작업 저널에서 원클릭 Undo 가능)"/>
+                                               Text="1단계 [📁 폴더 스캔] : 복수 폴더(Ctrl+클릭 또는 창에 끌어다 놓기)를 한 번에 스캔합니다. 중복·화질 분석 없이 폴더·날짜만 바로 정리하려면 [⚡ 빠른 정리 모드]를 켜세요. (원본은 절대 수정되지 않으며, 128KB 헤더 EXIF 캐시로 이후 전체 스캔 시 시각 해시만 자동 보강됩니다.)&#10;2단계 [👯 중복 · 유사 비교] : 완전 중복·유사·연사 그룹을 나란히 확대 비교한 뒤 불필요한 후보만 휴지통으로 비웁니다.&#10;3단계 [⚡ 고속 선별] : 키보드(기본 P 채택 / X 제외 / 1~5 별점 / 6~9 컬러 라벨)로 베스트 컷을 골라내고, 제외(X)된 사진만 모아 휴지통으로 보냅니다.&#10;4단계 [📦 폴더 · 이름 정리] : [저장할 위치]를 고르고 Dry-Run 미리보기로 경로를 확인한 뒤 실행합니다. 실수해도 작업 저널에서 실시간 진행률이 표시되는 원클릭 Undo로 복구할 수 있습니다."/>
                                 </StackPanel>
                             </Border>
 
@@ -996,7 +996,7 @@
                                 <StackPanel Spacing="7">
                                     <TextBlock Text="🗂 탭별 주요 기능 안내" FontSize="14" FontWeight="Bold"/>
                                     <TextBlock FontSize="12" TextWrapping="Wrap" LineHeight="20"
-                                               Text="• 📚 탐색 · 필터 : 왼쪽 메뉴에서 중복·유사·연사·흐림·스크린샷·메신저 저화질·날짜 누락·대용량 영상·오프라인 GPS 도시·카메라·연월별로 모아봅니다. 검색창에 '서울', '★4', '인물', '강아지', '흐림' 등을 입력해 즉시 필터링할 수 있으며, 카드 우클릭으로 뷰어 열기/채택/제외가 가능합니다.&#10;• 🔒 기준(마스터) 폴더 : 절대 지우면 안 되는 원본 보관 폴더를 지정하면, 중복·유사 정리 시 해당 폴더의 사진은 대표로 보호되고 삭제 체크에서 제외됩니다.&#10;• 👯 중복 · 유사 비교 : 왼쪽 대표 컷(초록)과 오른쪽 후보(빨강)를 마우스 휠·드래그로 동시에 확대/이동하며 초점을 비교하고, [★ 대표로 교체]로 1초 만에 대표를 바꿀 수 있습니다. (RAW 파일은 내장 JPEG 프리뷰를 즉시 추출해 빠르게 비교합니다.)&#10;• ⚡ 고속 선별 (Culling) : P(채택), X(제외), U(보류), 1~5(별점), 6~9(컬러 라벨), 태그 입력, Space/더블클릭(100% 확대)을 지원하며 [💾 XMP] 버튼으로 Lightroom·Bridge 호환 사이드카 파일을 저장할 수 있습니다.&#10;• 📦 폴더 · 이름 정리 : 복사/이동 선택, 쌍 파일(RAW+JPG·라이브 포토·XMP) 동반 처리, 파일명 날짜 복구(카카오톡·스크린샷), 여행 시차 보정(±N시간), Dry-Run 미리보기 및 영구 Undo 저널을 제공합니다."/>
+                                               Text="• 📚 탐색 · 필터 : 왼쪽 메뉴에서 중복·유사·연사·흐림·스크린샷·메신저 저화질·날짜 누락·대용량 영상·오프라인 GPS 도시·카메라·연월별로 모아봅니다. 검색창에 '서울', '★4', '인물', '강아지', '흐림' 등을 입력해 즉시 필터링할 수 있으며, 카드 우클릭으로 뷰어 열기/채택/제외가 가능합니다.&#10;• 🔒 기준 폴더 : 절대 지우면 안 되는 원본 보관 폴더를 지정하면, 중복·유사 정리 시 해당 폴더의 사진은 대표로 보호되고 삭제 체크에서 제외됩니다.&#10;• 👯 중복 · 유사 비교 : 왼쪽 대표 컷(초록)과 오른쪽 후보(빨강)를 마우스 휠·드래그로 동시에 확대/이동하며 초점을 비교하고, [★ 대표로 교체]로 바로 대표를 바꿀 수 있습니다. (RAW 파일은 내장 JPEG 프리뷰를 즉시 추출해 빠르게 비교합니다.)&#10;• ⚡ 고속 선별 (Culling) : 채택·제외·보류·별점·컬러 라벨·태그 입력·100% 확대를 단축키로 처리하며 [💾 XMP] 버튼으로 Lightroom·Bridge 호환 사이드카 파일을 저장할 수 있습니다. (단축키는 아래 '⚙ 단축키 변경'에서 자유롭게 바꿀 수 있습니다.)&#10;• 📦 폴더 · 이름 정리 : 복사/이동 선택, 쌍 파일(RAW+JPG·라이브 포토·XMP) 동반 처리, 파일명 날짜 복구(카카오톡·스크린샷), 여행 시차 보정(±N시간), Dry-Run 미리보기 및 실시간 진행률이 표시되는 영구 Undo 저널을 제공합니다."/>
                                 </StackPanel>
                             </Border>
 
@@ -1020,10 +1020,12 @@
                         </StackPanel>
                     </ScrollViewer>
 
-                    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,12,0,0">
-                        <TextBlock Grid.Column="0" Text="단축키: F1 도움말 · Esc 창 닫기 · 선별 탭(←/→, P/X/U, 1~5, 6~9, Space)"
-                                   FontSize="11.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
-                        <Button Grid.Column="1" Classes="primaryBtn" Content="확인" MinWidth="88" HorizontalContentAlignment="Center" Click="BtnCloseManual_Click"/>
+                    <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" Margin="0,12,0,0">
+                        <TextBlock x:Name="TxtManualShortcutFooter" Grid.Column="0"
+                                   Text="단축키: F1 도움말 · Esc 창 닫기 · 선별 탭(←/→, P/X/U, 1~5, 6~9, Space)"
+                                   FontSize="11.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,10,0"/>
+                        <Button Grid.Column="1" Classes="secondaryBtn" Content="⚙ 단축키 변경" Margin="0,0,8,0" Click="BtnOpenShortcutsSettings_Click"/>
+                        <Button Grid.Column="2" Classes="primaryBtn" Content="확인" MinWidth="88" HorizontalContentAlignment="Center" Click="BtnCloseManual_Click"/>
                     </Grid>
                 </Grid>
             </Border>

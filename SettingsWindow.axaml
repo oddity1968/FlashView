@@ -10,7 +10,7 @@
         Foreground="{DynamicResource TextPrimary}">
 
     <Grid RowDefinitions="*,58">
-        <Grid Grid.Row="0" ColumnDefinitions="204,*">
+        <Grid Grid.Row="0" ColumnDefinitions="204,*" ClipToBounds="True">
             <!-- LEFT SIDEBAR -->
             <Border Grid.Column="0" Background="{DynamicResource BgPanel}"
                     BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,1,0" Padding="8,14">
@@ -25,8 +25,9 @@
             </Border>
 
             <!-- RIGHT CONTENT AREA -->
-            <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="24,20">
-                <Grid>
+            <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                          ClipToBounds="True">
+                <Grid Margin="24,20,24,28">
                     <!-- SECTION 1: GENERAL & VIEWING -->
                     <StackPanel x:Name="PanelGeneral" IsVisible="True">
                         <TextBlock Text="일반 및 보기" FontSize="20" FontWeight="Bold" Margin="0,0,0,16"/>
@@ -179,7 +180,29 @@
 
                         <TextBlock x:Name="TxtShortcutHint" Text="" FontSize="12" Foreground="{DynamicResource AccentBrush}" TextWrapping="Wrap" Margin="0,0,0,8" IsVisible="False"/>
 
+                        <TextBlock Text="🖼 메인 뷰어 단축키" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,4,0,8"/>
                         <ItemsControl x:Name="ShortcutsList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderSubtle}"
+                                            BorderThickness="1" CornerRadius="6" Padding="14,8" Margin="0,0,0,6">
+                                        <Grid ColumnDefinitions="*,Auto">
+                                            <TextBlock Grid.Column="0" Text="{Binding Label}" FontSize="13.5" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"/>
+                                            <Button Grid.Column="1" MinWidth="150" HorizontalContentAlignment="Center"
+                                                    Classes="secondaryBtn"
+                                                    Content="{Binding DisplayGesture}"
+                                                    Tag="{Binding Id}"
+                                                    Click="BtnRecordShortcut_Click"/>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <TextBlock Text="🗂 스마트 사진 정리 단축키" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,16,0,4"/>
+                        <TextBlock Text="뷰어 단축키와 독립적으로 동작하므로 같은 키(예: →, Space, 1~5)를 충돌 없이 지정할 수 있습니다."
+                                   FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                        <ItemsControl x:Name="OrganizerShortcutsList">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderSubtle}"
@@ -204,9 +227,9 @@
                         <TextBlock Text="관리자 권한 없이 현재 사용자 계정에 FlashView를 등록하여 기본 사진 앱 및 탐색기 연결 프로그램으로 지정할 수 있습니다."
                                    FontSize="12.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,16"/>
 
-                        <Border Classes="settingCard" MinHeight="84">
+                        <Border Classes="settingCard" MinHeight="84" HorizontalAlignment="Stretch">
                             <Grid ColumnDefinitions="*,Auto">
-                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0" MaxWidth="420">
                                     <TextBlock Text="등록 상태" FontSize="14" FontWeight="SemiBold"/>
                                     <TextBlock x:Name="TxtAssocStatus" Text="확인 중..." FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,0"/>
                                 </StackPanel>
@@ -299,7 +322,7 @@
         </Grid>
 
         <!-- BOTTOM ACTION BAR -->
-        <Border Grid.Row="1" Background="{DynamicResource BgPanel}"
+        <Border Grid.Row="1" ZIndex="2" Background="{DynamicResource BgPanel}"
                 BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="18,0">
             <Grid ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Center">
                 <Button Grid.Column="0" Classes="secondaryBtn" Content="모든 설정 기본값 복원" Click="BtnResetAll_Click"/>

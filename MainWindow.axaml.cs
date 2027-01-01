@@ -171,7 +171,8 @@ public partial class MainWindow : Window
             $"• 스마트 사진 정리 창 열기:  {G(ShortcutActions.OpenOrganizer)}\n" +
             $"• 휴지통 삭제 / 이동 / 직전 폴더 즉시 이동 / 복사:  {G(ShortcutActions.DeleteFile)} / {G(ShortcutActions.MoveFile)} / {G(ShortcutActions.QuickMoveFile)} / {G(ShortcutActions.CopyFile)}\n" +
             $"• 이름 변경 / 경로 복사 / 파일 관리자 열기:  {G(ShortcutActions.RenameFile)} / {G(ShortcutActions.CopyPath)} / {G(ShortcutActions.RevealExplorer)}\n" +
-            $"• 사진 열기 / 설정 / 도움말:  {G(ShortcutActions.OpenFile)} / {G(ShortcutActions.OpenSettings)} / F1";
+            $"• 사진 열기 / 설정 / 도움말:  {G(ShortcutActions.OpenFile)} / {G(ShortcutActions.OpenSettings)} / F1\n" +
+            $"• 사진 정리 선별 단축키:  {G(ShortcutActions.OrgPrevPhoto)} / {G(ShortcutActions.OrgNextPhoto)} · {G(ShortcutActions.OrgPick)}(채택) / {G(ShortcutActions.OrgReject)}(제외) / {G(ShortcutActions.OrgUnflag)}(보류) · {G(ShortcutActions.OrgToggleZoom)}(확대)  ('⚙ 설정 → 단축키'에서 변경 가능)";
     }
 
     private async Task CheckUpdatesInBackgroundAsync(string repo)
@@ -278,8 +279,13 @@ public partial class MainWindow : Window
 
         _suppressSelectionChanged = true;
         FilmstripList.SelectedIndex = index;
-        FilmstripList.ScrollIntoView(entry);
         _suppressSelectionChanged = false;
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_currentIndex == index && _showFilmstrip && !_isFullscreen)
+                FilmstripList.ScrollIntoView(entry);
+        }, DispatcherPriority.Background);
 
         _loadCts?.Cancel();
         _loadCts?.Dispose();
@@ -297,6 +303,24 @@ public partial class MainWindow : Window
         TxtIndex.Text = $"{index + 1} / {_entries.Count}";
         TxtFileSize.Text = ExifService.FormatFileSize(entry.FileSize);
 
+        // Thumbnail-First: show existing filmstrip thumbnail instantly (0ms) while full image decodes
+        if (!wasCached && entry.Thumbnail is not null)
+        {
+            _rotationAngle = 0;
+            _flipH = false;
+            _flipV = false;
+            _isFitMode = true;
+            var thumb = entry.Thumbnail;
+            MainImage.Width = thumb.PixelSize.Width;
+            MainImage.Height = thumb.PixelSize.Height;
+            MainImage.Source = thumb;
+            FitImageToViewportForSize(thumb.PixelSize.Width, thumb.PixelSize.Height);
+            UpdateBitmapScalingMode(isInteracting: true);
+        }
+
+        if (!wasCached)
+            _thumbCache.BeginMainDecode();
+
         try
         {
             var decoded = await _imageCache.GetOrDecodeAsync(entry.FullPath, ct);
@@ -313,7 +337,7 @@ public partial class MainWindow : Window
             MainImage.Width = decoded.PixelWidth;
             MainImage.Height = decoded.PixelHeight;
             MainImage.Source = decoded.Image;
-            FitImageToViewport();
+            FitImageToViewport(isTransition: !wasCached);
 
             TxtDimensions.Text = $"{decoded.PixelWidth} × {decoded.PixelHeight}";
             TxtDecoder.Text = decoded.DecoderUsed;
@@ -339,6 +363,11 @@ public partial class MainWindow : Window
         {
             MainImage.Source = null;
             ShowToast($"로드 실패: {ex.Message}");
+        }
+        finally
+        {
+            if (!wasCached)
+                _thumbCache.EndMainDecode();
         }
     }
 
@@ -382,7 +411,26 @@ public partial class MainWindow : Window
 
     #region GPU Zoom, Pan, Rotate & Flip (Exact Pixel-Centering Math)
 
-    private void FitImageToViewport()
+    private void FitImageToViewportForSize(int imgW, int imgH)
+    {
+        double vw = ViewportGrid.Bounds.Width;
+        double vh = ViewportGrid.Bounds.Height;
+        if (vw <= 1 || vh <= 1 || imgW <= 0 || imgH <= 0) return;
+
+        double fitScale = Math.Min(vw / imgW, vh / imgH);
+        double zoom = _settings.UpscaleSmallImagesInFit ? fitScale : Math.Min(1.0, fitScale);
+        if (zoom <= 0) zoom = 1.0;
+
+        double cx = imgW / 2.0;
+        double cy = imgH / 2.0;
+        double panX = (vw / 2.0) - (cx * zoom);
+        double panY = (vh / 2.0) - (cy * zoom);
+
+        var m = Matrix.CreateScale(zoom, zoom) * Matrix.CreateTranslation(panX, panY);
+        MainImage.RenderTransform = new MatrixTransform(m);
+    }
+
+    private void FitImageToViewport(bool isTransition = false)
     {
         if (_currentDecoded is null) return;
         double vw = ViewportGrid.Bounds.Width;
@@ -399,7 +447,7 @@ public partial class MainWindow : Window
 
         _isFitMode = true;
         CenterImage();
-        ApplyTransforms(isInteracting: false);
+        ApplyTransforms(isInteracting: isTransition);
     }
 
     private void CenterImage()
@@ -1258,6 +1306,7 @@ public partial class MainWindow : Window
         {
             SettingsService.Save(win.ResultSettings);
             ApplySettings(win.ResultSettings, isStartup: false);
+            _organizerWindow?.ApplySettings(win.ResultSettings);
             ShowToast("설정이 저장되었습니다");
         }
     }
@@ -1324,11 +1373,16 @@ public partial class MainWindow : Window
         if (_organizerWindow is not null)
         {
             _organizerWindow.SetSuggestedViewerFolder(currentViewerFolder);
+            _organizerWindow.ApplySettings(_settings);
             _organizerWindow.Activate();
             return;
         }
 
-        _organizerWindow = new OrganizerWindow(OpenVirtualGroupInViewerAsync, currentViewerFolder);
+        _organizerWindow = new OrganizerWindow(OpenVirtualGroupInViewerAsync, currentViewerFolder, _settings);
+        _organizerWindow.SettingsUpdated += updated =>
+        {
+            ApplySettings(updated, isStartup: false);
+        };
         _organizerWindow.Closed += (_, _) => _organizerWindow = null;
         _organizerWindow.Show();
     }

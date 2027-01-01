@@ -18,6 +18,7 @@ public partial class SettingsWindow : Window
     {
         public required string Id { get; init; }
         public required string Label { get; init; }
+        public required string Group { get; init; }
 
         private string _gesture = "";
         public string Gesture
@@ -54,21 +55,26 @@ public partial class SettingsWindow : Window
 
     public AppSettings ResultSettings { get; private set; }
     private readonly ObservableCollection<ShortcutRow> _shortcutRows = [];
+    private readonly ObservableCollection<ShortcutRow> _organizerShortcutRows = [];
     private ShortcutRow? _recordingRow;
     private UpdateCheckResult? _latestUpdateResult;
     private readonly string? _currentImagePath;
 
-    public SettingsWindow() : this(new AppSettings(), null) { }
+    public SettingsWindow() : this(new AppSettings(), null, false) { }
 
-    public SettingsWindow(AppSettings currentSettings, string? currentImagePath = null)
+    public SettingsWindow(AppSettings currentSettings, string? currentImagePath = null, bool startOnShortcutsTab = false)
     {
         InitializeComponent();
         _currentImagePath = currentImagePath;
         ResultSettings = currentSettings.Clone();
         ShortcutsList.ItemsSource = _shortcutRows;
+        OrganizerShortcutsList.ItemsSource = _organizerShortcutRows;
         CardContextMenu.IsVisible = OperatingSystem.IsWindows();
         PopulateControls();
         RefreshAssociationStatus();
+
+        if (startOnShortcutsTab)
+            NavShortcuts.IsChecked = true;
 
         AddHandler(KeyDownEvent, Window_PreviewKeyDown, RoutingStrategies.Tunnel);
     }
@@ -96,7 +102,14 @@ public partial class SettingsWindow : Window
         foreach (var (id, label, def) in ShortcutActions.Definitions)
         {
             string gesture = ResultSettings.Shortcuts.TryGetValue(id, out var g) ? g : def;
-            _shortcutRows.Add(new ShortcutRow { Id = id, Label = label, Gesture = gesture });
+            _shortcutRows.Add(new ShortcutRow { Id = id, Label = label, Group = "viewer", Gesture = gesture });
+        }
+
+        _organizerShortcutRows.Clear();
+        foreach (var (id, label, def) in ShortcutActions.OrganizerDefinitions)
+        {
+            string gesture = ResultSettings.Shortcuts.TryGetValue(id, out var g) ? g : def;
+            _organizerShortcutRows.Add(new ShortcutRow { Id = id, Label = label, Group = "organizer", Gesture = gesture });
         }
     }
 
@@ -136,7 +149,8 @@ public partial class SettingsWindow : Window
         if (sender is Button btn && btn.Tag is string actionId)
         {
             CancelRecording();
-            var row = _shortcutRows.FirstOrDefault(r => r.Id == actionId);
+            var row = _shortcutRows.FirstOrDefault(r => r.Id == actionId)
+                      ?? _organizerShortcutRows.FirstOrDefault(r => r.Id == actionId);
             if (row is not null)
             {
                 _recordingRow = row;
@@ -189,7 +203,8 @@ public partial class SettingsWindow : Window
 
         if (!string.IsNullOrEmpty(newGesture))
         {
-            var conflict = _shortcutRows.FirstOrDefault(r =>
+            var groupRows = _recordingRow.Group == "organizer" ? _organizerShortcutRows : _shortcutRows;
+            var conflict = groupRows.FirstOrDefault(r =>
                 r.Id != _recordingRow.Id &&
                 string.Equals(r.Gesture, newGesture, StringComparison.OrdinalIgnoreCase));
 
@@ -215,6 +230,11 @@ public partial class SettingsWindow : Window
         CancelRecording();
         var defaults = AppSettings.CreateDefaultShortcuts();
         foreach (var row in _shortcutRows)
+        {
+            if (defaults.TryGetValue(row.Id, out var g))
+                row.Gesture = g;
+        }
+        foreach (var row in _organizerShortcutRows)
         {
             if (defaults.TryGetValue(row.Id, out var g))
                 row.Gesture = g;
@@ -445,6 +465,8 @@ public partial class SettingsWindow : Window
 
         ResultSettings.Shortcuts.Clear();
         foreach (var row in _shortcutRows)
+            ResultSettings.Shortcuts[row.Id] = row.Gesture;
+        foreach (var row in _organizerShortcutRows)
             ResultSettings.Shortcuts[row.Id] = row.Gesture;
 
         Close(true);

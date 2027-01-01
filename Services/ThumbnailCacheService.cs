@@ -7,11 +7,20 @@ namespace FlashView.Services;
 public sealed class ThumbnailCacheService : IDisposable
 {
     private const int MaxCachedThumbnails = 600;
-    private readonly SemaphoreSlim _concurrency = new(Math.Max(2, Environment.ProcessorCount / 2));
+    private readonly SemaphoreSlim _concurrency = new(Math.Clamp(Environment.ProcessorCount / 2, 2, 4));
     private readonly ConcurrentDictionary<string, Bitmap> _cache = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentQueue<string> _evictionQueue = new();
     private readonly ConcurrentDictionary<string, byte> _inProgress = new(StringComparer.OrdinalIgnoreCase);
     private CancellationTokenSource _batchCts = new();
+    private int _activeMainDecodes;
+
+    public void BeginMainDecode() => Interlocked.Increment(ref _activeMainDecodes);
+
+    public void EndMainDecode()
+    {
+        if (Interlocked.Decrement(ref _activeMainDecodes) < 0)
+            Interlocked.Exchange(ref _activeMainDecodes, 0);
+    }
 
     public void CancelAll()
     {
@@ -53,11 +62,20 @@ public sealed class ThumbnailCacheService : IDisposable
             bool acquired = false;
             try
             {
+                // Yield disk I/O & CPU while a main full-resolution photo is actively decoding
+                int waits = 0;
+                while (Volatile.Read(ref _activeMainDecodes) > 0 && waits < 20 && !token.IsCancellationRequested)
+                {
+                    await Task.Delay(15, token).ConfigureAwait(false);
+                    waits++;
+                }
+                if (token.IsCancellationRequested) return;
+
                 await _concurrency.WaitAsync(token).ConfigureAwait(false);
                 acquired = true;
                 if (token.IsCancellationRequested) return;
 
-                var thumb = ImageDecoderService.DecodeThumbnail(entry.FullPath, 200, token);
+                var thumb = ImageDecoderService.DecodeThumbnail(entry.FullPath, 128, token);
                 if (thumb is not null && !token.IsCancellationRequested)
                 {
                     if (_cache.TryAdd(entry.FullPath, thumb))

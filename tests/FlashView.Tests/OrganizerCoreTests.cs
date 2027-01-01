@@ -493,6 +493,14 @@ public sealed class OrganizerCoreTests
             Assert.Equal(200, full.PixelWidth);
             Assert.Equal(400, full.PixelHeight);
             Assert.StartsWith("Skia (Native", full.DecoderUsed);
+
+            // Also verify UPPERCASE .JPG (real camera filenames like DSC05204.JPG / ODD03063.JPG)
+            string upperJpg = Path.Combine(workDir, "ODD03063.JPG");
+            File.Copy(rotatedJpg, upperJpg);
+            var fullUpper = Services.ImageDecoderService.DecodeFull(upperJpg);
+            Assert.Equal(200, fullUpper.PixelWidth);
+            Assert.Equal(400, fullUpper.PixelHeight);
+            Assert.Contains("AutoOrient", fullUpper.DecoderUsed);
         }
         finally
         {

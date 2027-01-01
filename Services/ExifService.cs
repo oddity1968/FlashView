@@ -32,7 +32,32 @@ public static class ExifService
 
         try
         {
-            var directories = ImageMetadataReader.ReadMetadata(entry.FullPath);
+            IReadOnlyList<MetadataExtractor.Directory>? directories = null;
+            byte[]? header = ImageDecoderService.ReadHeaderBuffer(entry.FullPath, 128 * 1024, out int read);
+            if (header is not null)
+            {
+                try
+                {
+                    if (read > 0)
+                    {
+                        using var ms = new MemoryStream(header, 0, read, writable: false);
+                        directories = ImageMetadataReader.ReadMetadata(ms);
+                    }
+                }
+                catch
+                {
+                    directories = null;
+                }
+                finally
+                {
+                    System.Buffers.ArrayPool<byte>.Shared.Return(header);
+                }
+            }
+
+            if (directories is null || !directories.OfType<ExifIfd0Directory>().Any() && !directories.OfType<ExifSubIfdDirectory>().Any())
+            {
+                directories = ImageMetadataReader.ReadMetadata(entry.FullPath);
+            }
 
             var ifd0 = directories.OfType<ExifIfd0Directory>().FirstOrDefault();
             var subIfd = directories.OfType<ExifSubIfdDirectory>().FirstOrDefault();

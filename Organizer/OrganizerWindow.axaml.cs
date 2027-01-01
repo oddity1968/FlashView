@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using FlashView.Models;
 using FlashView.Services;
 
 namespace FlashView.Organizer;
@@ -25,6 +26,9 @@ public partial class OrganizerWindow : Window
 {
     private readonly Func<IReadOnlyList<string>, string, Task>? _openInMainViewer;
     private readonly OrganizerCacheDb _cacheDb = new();
+    private AppSettings _settings;
+
+    public event Action<AppSettings>? SettingsUpdated;
 
     private OrganizerViewMode _activeMode = OrganizerViewMode.Explore;
     private List<OrganizerItem> _allItems = [];
@@ -82,16 +86,19 @@ public partial class OrganizerWindow : Window
     // Pending trash targets (shared across Explore / Compare / Cull)
     private List<OrganizerItem> _pendingTrashTargets = [];
 
-    public OrganizerWindow() : this(null, null) { }
+    public OrganizerWindow() : this(null, null, null) { }
 
-    public OrganizerWindow(Func<IReadOnlyList<string>, string, Task>? openInMainViewer, string? currentViewerFolder = null)
+    public OrganizerWindow(Func<IReadOnlyList<string>, string, Task>? openInMainViewer, string? currentViewerFolder = null, AppSettings? settings = null)
     {
         InitializeComponent();
         _openInMainViewer = openInMainViewer;
+        _settings = settings?.Clone() ?? SettingsService.Load();
+        _settings.EnsureAllShortcutsExist();
 
         // Populate Organize presets (built-in + persisted user custom presets)
         ReloadPresetDropdowns();
         UpdateTemplateSamplePreview();
+        UpdateShortcutHints();
 
         TxtHardwareNote.Text = AiModuleManager.DetectHardwareAccelerationSummary();
         SetSuggestedViewerFolder(currentViewerFolder);
@@ -108,6 +115,39 @@ public partial class OrganizerWindow : Window
             _cullLoadCts?.Cancel();
             _cacheDb.Dispose();
         };
+    }
+
+    public void ApplySettings(AppSettings settings)
+    {
+        _settings = settings.Clone();
+        _settings.EnsureAllShortcutsExist();
+        UpdateShortcutHints();
+    }
+
+    private void UpdateShortcutHints()
+    {
+        string G(string id) => _settings.Shortcuts.TryGetValue(id, out var g) && !string.IsNullOrWhiteSpace(g)
+            ? AppSettings.FormatGestureForDisplay(g)
+            : "없음";
+
+        if (TxtManualShortcutFooter is not null)
+        {
+            TxtManualShortcutFooter.Text =
+                $"단축키: {G(ShortcutActions.OrgHelp)} 도움말 · Esc 닫기 · 선별({G(ShortcutActions.OrgPrevPhoto)}/{G(ShortcutActions.OrgNextPhoto)}, {G(ShortcutActions.OrgPick)}/{G(ShortcutActions.OrgReject)}/{G(ShortcutActions.OrgUnflag)}, {G(ShortcutActions.OrgRate1)}~{G(ShortcutActions.OrgRate5)}, {G(ShortcutActions.OrgColorRed)}~{G(ShortcutActions.OrgColorBlue)}, {G(ShortcutActions.OrgToggleZoom)})";
+        }
+    }
+
+    private async void BtnOpenShortcutsSettings_Click(object? sender, RoutedEventArgs e)
+    {
+        var win = new SettingsWindow(_settings, startOnShortcutsTab: true);
+        bool? saved = await win.ShowDialog<bool?>(this);
+        if (saved == true)
+        {
+            SettingsService.Save(win.ResultSettings);
+            ApplySettings(win.ResultSettings);
+            SettingsUpdated?.Invoke(win.ResultSettings);
+            SetStatus("단축키 설정이 저장되었습니다.");
+        }
     }
 
     public void SetSuggestedViewerFolder(string? folderPath)
@@ -206,14 +246,17 @@ public partial class OrganizerWindow : Window
         if (FocusManager?.GetFocusedElement() is TextBox)
             return;
 
-        if (e.Key == Key.F1)
+        var key = e.Key;
+        var mods = e.KeyModifiers;
+
+        if (_settings.Matches(ShortcutActions.OrgHelp, key, mods))
         {
             ManualOverlay.IsVisible = !ManualOverlay.IsVisible;
             e.Handled = true;
             return;
         }
 
-        if (e.Key == Key.Escape)
+        if (key == Key.Escape)
         {
             if (ManualOverlay.IsVisible) { ManualOverlay.IsVisible = false; e.Handled = true; return; }
             if (PresetEditorOverlay.IsVisible) { PresetEditorOverlay.IsVisible = false; e.Handled = true; return; }
@@ -224,41 +267,22 @@ public partial class OrganizerWindow : Window
 
         if (_activeMode == OrganizerViewMode.Cull && _exploreFiltered.Count > 0)
         {
-            switch (e.Key)
-            {
-                case Key.Right:
-                    MoveCullIndex(+1); e.Handled = true; return;
-                case Key.Left:
-                    MoveCullIndex(-1); e.Handled = true; return;
-                case Key.P:
-                    ApplyCullPick(PickStatus.Pick, advance: true); e.Handled = true; return;
-                case Key.X:
-                    ApplyCullPick(PickStatus.Reject, advance: true); e.Handled = true; return;
-                case Key.U:
-                    ApplyCullPick(PickStatus.Unflagged, advance: false); e.Handled = true; return;
-                case Key.D0 or Key.NumPad0:
-                    ApplyCullRating(0); e.Handled = true; return;
-                case Key.D1 or Key.NumPad1:
-                    ApplyCullRating(1); e.Handled = true; return;
-                case Key.D2 or Key.NumPad2:
-                    ApplyCullRating(2); e.Handled = true; return;
-                case Key.D3 or Key.NumPad3:
-                    ApplyCullRating(3); e.Handled = true; return;
-                case Key.D4 or Key.NumPad4:
-                    ApplyCullRating(4); e.Handled = true; return;
-                case Key.D5 or Key.NumPad5:
-                    ApplyCullRating(5); e.Handled = true; return;
-                case Key.D6:
-                    ApplyCullColor(ColorLabel.Red); e.Handled = true; return;
-                case Key.D7:
-                    ApplyCullColor(ColorLabel.Yellow); e.Handled = true; return;
-                case Key.D8:
-                    ApplyCullColor(ColorLabel.Green); e.Handled = true; return;
-                case Key.D9:
-                    ApplyCullColor(ColorLabel.Blue); e.Handled = true; return;
-                case Key.Space:
-                    ToggleCullZoom(); e.Handled = true; return;
-            }
+            if (_settings.Matches(ShortcutActions.OrgNextPhoto, key, mods)) { MoveCullIndex(+1); e.Handled = true; return; }
+            if (_settings.Matches(ShortcutActions.OrgPrevPhoto, key, mods)) { MoveCullIndex(-1); e.Handled = true; return; }
+            if (_settings.Matches(ShortcutActions.OrgPick, key, mods)) { ApplyCullPick(PickStatus.Pick, advance: true); e.Handled = true; return; }
+            if (_settings.Matches(ShortcutActions.OrgReject, key, mods)) { ApplyCullPick(PickStatus.Reject, advance: true); e.Handled = true; return; }
+            if (_settings.Matches(ShortcutActions.OrgUnflag, key, mods)) { ApplyCullPick(PickStatus.Unflagged, advance: false); e.Handled = true; return; }
+            if (_settings.Matches(ShortcutActions.OrgRate0, key, mods)) { ApplyCullRating(0); e.Handled = true; return; }
+            if (_settings.Matches(ShortcutActions.OrgRate1, key, mods)) { ApplyCullRating(1); e.Handled = true; return; }
+            if (_settings.Matches(ShortcutActions.OrgRate2, key, mods)) { ApplyCullRating(2); e.Handled = true; return; }
+            if (_settings.Matches(ShortcutActions.OrgRate3, key, mods)) { ApplyCullRating(3); e.Handled = true; return; }
+            if (_settings.Matches(ShortcutActions.OrgRate4, key, mods)) { ApplyCullRating(4); e.Handled = true; return; }
+            if (_settings.Matches(ShortcutActions.OrgRate5, key, mods)) { ApplyCullRating(5); e.Handled = true; return; }
+            if (_settings.Matches(ShortcutActions.OrgColorRed, key, mods)) { ApplyCullColor(ColorLabel.Red); e.Handled = true; return; }
+            if (_settings.Matches(ShortcutActions.OrgColorYellow, key, mods)) { ApplyCullColor(ColorLabel.Yellow); e.Handled = true; return; }
+            if (_settings.Matches(ShortcutActions.OrgColorGreen, key, mods)) { ApplyCullColor(ColorLabel.Green); e.Handled = true; return; }
+            if (_settings.Matches(ShortcutActions.OrgColorBlue, key, mods)) { ApplyCullColor(ColorLabel.Blue); e.Handled = true; return; }
+            if (_settings.Matches(ShortcutActions.OrgToggleZoom, key, mods)) { ToggleCullZoom(); e.Handled = true; return; }
         }
     }
 
